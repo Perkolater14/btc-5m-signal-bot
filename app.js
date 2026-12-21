@@ -4,6 +4,7 @@ const PM_BASE = "https://gateway.polymarket.us/v1";
 let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
 let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
 let chartFrame=0, chartWidth=0, chartHeight=0, chartDpr=0, smoothMax=null, smoothMin=null;
+let activeMarketSlug="", activeEventSlug="", officialTarget=null, marketEndAt=null;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 function ema(values, period){let k=2/(period+1), out=[]; values.forEach((v,i)=>out.push(i? v*k+out[i-1]*(1-k):v));return out;}
 function rsi(values, period=14){if(values.length<=period)return null;let gains=0,losses=0;for(let i=values.length-period;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gains+=d;else losses+=-d;}if(losses===0)return 100;return 100-100/(1+(gains/period)/(losses/period));}
@@ -93,7 +94,7 @@ function drawChart(){
  rows=rows.slice(-55);if(!rows.length)return;
  const highs=rows.map(r=>+r[2]),lows=rows.map(r=>+r[3]);
  const rawMax=Math.max(...highs),rawMin=Math.min(...lows),rawPad=(rawMax-rawMin)*.12||1;
- const targetMax=rawMax+rawPad,targetMin=rawMin-rawPad;
+ const targetMax=Math.max(rawMax+rawPad,officialTarget===null?rawMax:officialTarget+rawPad),targetMin=Math.min(rawMin-rawPad,officialTarget===null?rawMin:officialTarget-rawPad);
  if(smoothMax===null||smoothMin===null){smoothMax=targetMax;smoothMin=targetMin;}
  else{smoothMax+=(targetMax-smoothMax)*.16;smoothMin+=(targetMin-smoothMin)*.16;}
  const max=smoothMax,min=smoothMin,range=Math.max(1,max-min);
@@ -112,6 +113,7 @@ function drawChart(){
  });
  const line=(vals,color)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();vals.forEach((v,i)=>{const xx=(offset+i)*xStep+xStep/2,yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();};
  line(e9,"#f4c76a");line(e21,"#8ecaff");
+ if(officialTarget!==null){const ty=y(officialTarget);ctx.save();ctx.strokeStyle="#f4c76a";ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(0,ty);ctx.lineTo(W,ty);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#f4c76a";ctx.font="bold 11px -apple-system, sans-serif";ctx.fillText("POLYMARKET TARGET $"+fmt(officialTarget),8,Math.max(12,ty-6));ctx.restore();}
  ctx.fillStyle="#91a1b8";ctx.fillText((chartTf==="live"?"LIVE":chartTf+" MIN")+" · "+rows.length+" candles",W-100,H-5);
  $("chartstatus").textContent=(chartTf==="live"?"LIVE TRADE-UPDATING CANDLE":chartTf+"-MINUTE VIEW")+" · "+new Date().toLocaleTimeString();
 }
@@ -131,32 +133,97 @@ function setPmText(id,value){const el=$(id);if(el)el.textContent=value;}
 function pmAmount(amount){if(amount===null||amount===undefined||amount.value===null||amount.value===undefined)return null;const n=Number(amount.value);return Number.isFinite(n)?n:null;}
 function pmPrice(amount){const n=pmAmount(amount);return n===null?"No quote":"$"+n.toFixed(2)+" ("+(n*100).toFixed(0)+"¢)";}
 async function fetchJson(url){const res=await fetch(url,{cache:"no-store",headers:{"Accept":"application/json"}});if(!res.ok)throw Error("HTTP "+res.status+" from public market data");return {data:await res.json(),headers:res.headers};}
+function parseMarketStart(slug){
+ const m=String(slug||"").match(/(\\d{4})-(\\d{2})-(\\d{2})-(\\d{2})(\\d{2})z$/i);
+ return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]):null;
+}
+function targetFrom(event,market){
+ const raw=event?.eventMetadata?.priceToBeat ?? market?.eventMetadata?.priceToBeat ??
+   event?.metadata?.priceToBeat ?? market?.metadata?.priceToBeat;
+ const n=Number(raw);
+ return raw!==null&&raw!==undefined&&Number.isFinite(n)&&n>0?n:null;
+}
+async function findNextOpenMarket(afterSlug){
+ const after=parseMarketStart(afterSlug);
+ const result=await fetchJson(PM_BASE+"/search?query="+encodeURIComponent("BTC Up or Down 5m")+"&limit=50");
+ const events=Array.isArray(result.data.events)?result.data.events:[];
+ const candidates=[];
+ for(const event of events){
+  if(event.active!==true||event.closed!==false)continue;
+  for(const market of (Array.isArray(event.markets)?event.markets:[])){
+   if(market.status!=="MARKET_STATUS_OPEN"||!/^cpc-btc-updown-5m-/i.test(market.slug||""))continue;
+   const start=parseMarketStart(market.slug);
+   if(start===null||start===after||(after!==null&&start<=after))continue;
+   candidates.push({event,market,start});
+  }
+ }
+ candidates.sort((a,b)=>a.start-b.start);
+ return candidates[0]||null;
+}
+function updateCountdown(){
+ const el=$("countdown");if(!el)return;
+ if(!marketEndAt){el.textContent="—";return;}
+ const seconds=Math.max(0,Math.ceil((marketEndAt-Date.now())/1000));
+ el.textContent=seconds===0?"Settling":Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+}
 async function fetchMarket(){
- const slug=$("slug").value.trim();if(!slug)return;
+ const entered=$("slug").value.trim();if(!entered)return;
  setPmText("pmStatus","CHECKING");setPmText("pmMarketState","Checking…");setPmText("pmMarketSlug","—");setPmText("pmBid","—");setPmText("pmAsk","—");setPmText("pmTick","—");setPmText("pmMin","—");setPmText("pmEntry","Entry rule: waiting for verified ask");
  try{
-  let event=null,market=null,eventActive=null,eventClosed=null;
+  let event=null,market=null;
   try{
-   const ev=await fetchJson(PM_BASE+"/events/slug/"+encodeURIComponent(slug));event=ev.data.event||ev.data;eventActive=event.active;eventClosed=event.closed;
-   const markets=Array.isArray(event.markets)?event.markets:[];const openMarkets=markets.filter(x=>x.status==="MARKET_STATUS_OPEN");
-   if(openMarkets.length===1)market=openMarkets[0];
-   else if(openMarkets.length>1){setPmText("pmStatus","AMBIGUOUS");setPmText("pmMarketState","Multiple open markets");setPmText("market","This event contains more than one open market. Enter the exact market slug; no market was selected automatically.");return;}
+   const ev=await fetchJson(PM_BASE+"/events/slug/"+encodeURIComponent(entered));
+   event=ev.data.event||ev.data;
+   const markets=Array.isArray(event.markets)?event.markets:[];
+   const opens=markets.filter(x=>x.status==="MARKET_STATUS_OPEN");
+   if(opens.length===1)market=opens[0];
+   else if(opens.length>1)throw Error("Event contains multiple open markets; refusing to guess.");
    else if(markets.length===1)market=markets[0];
-   else if(markets.length>1){setPmText("pmStatus","NO OPEN MARKET");setPmText("pmMarketState","No open market");setPmText("market","No market in this event reports MARKET_STATUS_OPEN.");return;}
-  }catch(eventError){const md=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(slug));market=md.data.market||md.data;}
-  if(!market||!market.slug)throw Error("No market with a market slug was returned.");
-  setPmText("pmMarketSlug",market.slug);const tick=market.orderPriceMinTickSize;const minimum=market.minimumTradeQty;
+  }catch(eventError){
+   if(/multiple open markets/.test(eventError.message))throw eventError;
+   const md=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(entered));
+   market=md.data.market||md.data;
+  }
+  const isOpen=market?.status==="MARKET_STATUS_OPEN"&&(event?event.active===true&&event.closed===false:true);
+  if(!isOpen){
+   const previous=market?.slug||activeMarketSlug||entered;
+   const next=await findNextOpenMarket(previous);
+   if(!next)throw Error("Current market is closed and the next verified open BTC 5-minute market was not found. No market was guessed.");
+   event=next.event;market=next.market;activeEventSlug=event.slug||"";
+   if(activeEventSlug)$("slug").value=activeEventSlug;
+   log("Automatically switched to "+market.slug);
+  }else activeEventSlug=event?.slug||entered;
+  if(!market?.slug||!/^cpc-btc-updown-5m-/i.test(market.slug))throw Error("Selected market is not a verified BTC 5-minute market.");
+  activeMarketSlug=market.slug;setPmText("pmMarketSlug",market.slug);
+  const tick=market.orderPriceMinTickSize,minimum=market.minimumTradeQty;
   setPmText("pmTick",tick===undefined?"Not supplied":tick);setPmText("pmMin",minimum===undefined?"Not supplied":minimum);
-  const metaOpen=market.status==="MARKET_STATUS_OPEN";setPmText("pmMarketState",market.status||"Status not supplied");
-  const bboResult=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(market.slug)+"/bbo");const md=bboResult.data.marketData||bboResult.data;
-  const bid=pmAmount(md.bestBid),ask=pmAmount(md.bestAsk);setPmText("pmBid",pmPrice(md.bestBid));setPmText("pmAsk",pmPrice(md.bestAsk));
-  const bboOpen=md.state==="MARKET_STATE_OPEN";const eventOpen=event?eventActive===true&&eventClosed===false:true;const verifiedOpen=metaOpen&&bboOpen&&eventOpen;
+  setPmText("pmMarketState",market.status||"Status not supplied");
+  const bboResult=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(market.slug)+"/bbo");
+  const md=bboResult.data.marketData||bboResult.data;
+  const bid=pmAmount(md.bestBid),ask=pmAmount(md.bestAsk);
+  setPmText("pmBid",pmPrice(md.bestBid));setPmText("pmAsk",pmPrice(md.bestAsk));
+  const eventOpen=event?event.active===true&&event.closed===false:true;
+  const verifiedOpen=market.status==="MARKET_STATUS_OPEN"&&md.state==="MARKET_STATE_OPEN"&&eventOpen&&tick!==undefined&&minimum!==undefined;
   setPmText("pmStatus",verifiedOpen?"VERIFIED OPEN":"CHECK STATUS");
   const qualifies=verifiedOpen&&ask!==null&&ask<=0.40;
-  setPmText("pmEntry",qualifies?"Entry condition met: best YES ask is at or below $0.40. Read-only indication; no order will be sent.":(ask===null?"Entry condition unavailable: no best YES ask.":"Entry condition not met: best YES ask is $"+ask.toFixed(2)+"; maximum is $0.40."));
-  const age=bboResult.headers.get("age"),cache=bboResult.headers.get("cache-control");let checked="Checked: "+new Date().toLocaleString();if(age)checked+=" · HTTP cache age: "+age+"s";if(cache)checked+=" · "+cache;setPmText("pmChecked",checked);
-  const details=[];if(event)details.push(event.title||event.name||"Event loaded");details.push("BBO state: "+(md.state||"not supplied"));if(bid!==null&&ask!==null)details.push("Spread: "+((ask-bid)*100).toFixed(1)+"¢");if(tick===undefined||minimum===undefined)details.push("Required market limits missing from API response.");setPmText("market",details.join(" · "));
- }catch(e){setPmText("pmStatus","UNVERIFIED");setPmText("pmMarketState","Unavailable");setPmText("market","Market verification failed: "+e.message+". No values have been assumed.");setPmText("pmChecked","Last attempt: "+new Date().toLocaleString());}
+  setPmText("pmEntry",qualifies?"Entry condition met: best YES ask is at or below $0.40. Read-only indication; no order will be sent.":(ask===null?"Entry condition unavailable: no best YES ask.":"Entry condition not met: best YES ask is "+(ask===null?"unavailable":"$"+ask.toFixed(2))+"; maximum is $0.40."));
+  officialTarget=targetFrom(event,market);
+  setPmText("targetInfo",officialTarget===null?"Official target pending / unavailable":"$"+fmt(officialTarget));
+  const endRaw=event?.endDate||market?.endDate||event?.endTime||market?.endTime;
+  const parsedEnd=endRaw?Date.parse(endRaw):NaN,slugStart=parseMarketStart(market.slug);
+  marketEndAt=Number.isFinite(parsedEnd)?parsedEnd:(slugStart===null?null:slugStart+300000);
+  updateCountdown();scheduleChart();
+  const age=bboResult.headers.get("age"),cache=bboResult.headers.get("cache-control");
+  let checked="Checked: "+new Date().toLocaleString();if(age)checked+=" · HTTP cache age: "+age+"s";if(cache)checked+=" · "+cache;
+  setPmText("pmChecked",checked);
+  const details=[event?.title||event?.name||"BTC Up or Down 5m","BBO state: "+(md.state||"not supplied")];
+  if(bid!==null&&ask!==null)details.push("Spread: "+((ask-bid)*100).toFixed(1)+"¢");
+  details.push(officialTarget===null?"Official target not published in public event metadata":"Target from Polymarket event metadata");
+  setPmText("market",details.join(" · "));
+ }catch(e){
+  officialTarget=null;marketEndAt=null;setPmText("targetInfo","Official target pending / unavailable");updateCountdown();scheduleChart();
+  setPmText("pmStatus","UNVERIFIED");setPmText("pmMarketState","Unavailable");setPmText("market","Market verification failed: "+e.message+". No values have been assumed.");setPmText("pmChecked","Last attempt: "+new Date().toLocaleString());
+ }
 }
 function sendAlert(a){
  const title=`BTC 5m signal: ${a.direction}`;
@@ -184,4 +251,4 @@ $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 $("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
-fetchMarket();connectLiveTicker();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);
+fetchMarket();connectLiveTicker();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);setInterval(updateCountdown,1000);
