@@ -1,5 +1,4 @@
 // Keyless public-data check. This file imports no order-writing module.
-import { CONFIG } from "./config.mjs";
 import { getPublicMarketSnapshot } from "./market-data.mjs";
 import { evaluateMarket } from "./strategy-core.mjs";
 
@@ -22,7 +21,7 @@ console.log(JSON.stringify({
   },
   wouldDo: decision.action,
   reason: decision.reason,
-  orderPreview: decision.order ?? null,
+  wouldSendOrder: decision.order ?? null,
   maxCostIncludingConservativeFeeReserveUsd: decision.maxCostUsd ?? null,
   note: "Read-only check only. This script imports no order code and sends no orders."
 }, null, 2));
