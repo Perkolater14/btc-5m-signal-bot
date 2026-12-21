@@ -1,0 +1,89 @@
+import { access, appendFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { CONFIG } from "./config.mjs";
+import { getPublicMarketSnapshot } from "./market-data.mjs";
+import { evaluateMarket } from "./strategy-core.mjs";
+import { loadState, reserveSpend } from "./state-store.mjs";
+
+const live = process.env.POLYMARKET_LIVE_TRADING === "1";
+const stopPath = CONFIG.stopFile.pathname;
+const auditPath = CONFIG.auditFile.pathname;
+let ordersThisRun = 0;
+let lastDryWouldOrderAt = 0;
+
+async function stopped() {
+  try { await access(stopPath); return true; } catch { return false; }
+}
+async function audit(event, details = {}) {
+  await appendFile(auditPath, JSON.stringify({ at: new Date().toISOString(), event, ...details }) + "\n");
+}
+
+// Single order gateway: dry mode only logs; live mode is an explicit user-set opt-in.
+async function sendOrder(decision, state, now) {
+  if (!live) {
+    lastDryWouldOrderAt = now;
+    ordersThisRun += 1;
+    const message = {
+      mode: "DRY_RUN_WOULD_SEND",
+      marketSlug: CONFIG.marketSlug,
+      bestAsk: decision.bestAsk,
+      order: decision.order,
+      maxCostIncludingFeeReserveUsd: decision.maxCostUsd,
+      persistentSpentUsdUnchanged: state.spentUsd,
+      note: "No keys loaded; no order client imported; no order request sent."
+    };
+    console.log(JSON.stringify(message));
+    await audit("dry_run_would_send", message);
+    return;
+  }
+
+  // Import order-capable code only after the explicit live flag is present.
+  const { submitLiveOrder } = await import("./live-order-adapter.mjs");
+  const hooks = {
+    stopPath,
+    auditPath,
+    beforeCreate: async () => {
+      if (await stopped()) throw new Error("STOP file appeared before order create.");
+      const latest = await loadState();
+      const next = await reserveSpend(latest, decision.maxCostUsd, now);
+      state.spentUsd = next.spentUsd;
+      state.lastOrderAt = next.lastOrderAt;
+      ordersThisRun += 1;
+    }
+  };
+  await submitLiveOrder(decision.order, hooks);
+}
+
+async function cycle() {
+  if (await stopped()) {
+    console.error("STOP file is present. Bot halted.");
+    process.exitCode = 1;
+    return false;
+  }
+  const state = await loadState(); // Fail closed if an existing ledger cannot be read.
+  const { market, bbo, checkedAt } = await getPublicMarketSnapshot();
+  const lastOrderAt = live ? state.lastOrderAt : Math.max(state.lastOrderAt, lastDryWouldOrderAt);
+  const decision = evaluateMarket({
+    market, bbo, spentUsd: state.spentUsd,
+    lastOrderAt, ordersThisRun, now: Date.now()
+  });
+  await audit("decision", { decision: decision.action, reason: decision.reason, checkedAt, marketSlug: CONFIG.marketSlug });
+  if (decision.action === "ORDER") await sendOrder(decision, state, Date.now());
+  else console.log(new Date().toISOString(), decision.action, decision.reason);
+  return decision.action !== "STOP";
+}
+
+console.log("BTC Polymarket strategy starting in", live ? "LIVE MODE (user opted in)" : "DRY RUN");
+console.log("This script is server-side only. It is not part of the GitHub Pages browser app.");
+if (live) console.warn("LIVE MODE can place real-money orders. The assistant has not run this mode.");
+while (true) {
+  try {
+    const keepGoing = await cycle();
+    if (!keepGoing) break;
+  } catch (error) {
+    console.error("Bot stopped:", error.message);
+    await audit("fatal_stop", { error: error.message }).catch(() => {});
+    break;
+  }
+  await sleep(CONFIG.checkIntervalMs);
+}
