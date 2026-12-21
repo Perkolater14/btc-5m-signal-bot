@@ -3,6 +3,7 @@ const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?gra
 const PM_BASE = "https://gateway.polymarket.us/v1/market/slug/";
 let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
 let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
+let chartFrame=0, chartWidth=0, chartHeight=0, chartDpr=0, smoothMax=null, smoothMin=null;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 function ema(values, period){let k=2/(period+1), out=[]; values.forEach((v,i)=>out.push(i? v*k+out[i-1]*(1-k):v));return out;}
 function rsi(values, period=14){if(values.length<=period)return null;let gains=0,losses=0;for(let i=values.length-period;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gains+=d;else losses+=-d;}if(losses===0)return 100;return 100-100/(1+(gains/period)/(losses/period));}
@@ -66,38 +67,50 @@ function updateLiveCandle(price, now){
  let last=candles[candles.length-1];
  if(!last || Number(last[0])!==bucket){const open=last?Number(last[4]):price;last=[bucket,open,Math.max(open,price),Math.min(open,price),price,0];candles.push(last);if(candles.length>180)candles.shift();}
  else{last[2]=Math.max(Number(last[2]),price);last[3]=Math.min(Number(last[3]),price);last[4]=price;}
- drawChart();
+ scheduleChart();
 }
 function aggregateCandles(rows,minutes){
  const map=new Map();
  rows.forEach(r=>{const t=Math.floor(Number(r[0])/(minutes*60000))*(minutes*60000);if(!map.has(t))map.set(t,[t,Number(r[1]),Number(r[2]),Number(r[3]),Number(r[4]),Number(r[5])||0]);else{const g=map.get(t);g[2]=Math.max(g[2],Number(r[2]));g[3]=Math.min(g[3],Number(r[3]));g[4]=Number(r[4]);g[5]+=Number(r[5])||0;}});
  return Array.from(map.values());
 }
+function scheduleChart(){
+ if(chartFrame)return;
+ chartFrame=requestAnimationFrame(()=>{chartFrame=0;drawChart();});
+}
 function drawChart(){
- const canvas=$("candleChart");if(!canvas)return;if(!candles.length){$("chartstatus").textContent="Waiting for candle data…";return;}
+ const canvas=$("candleChart");if(!canvas)return;
  const rect=canvas.getBoundingClientRect(), dpr=Math.max(1,window.devicePixelRatio||1);
- canvas.width=Math.floor(rect.width*dpr);canvas.height=Math.floor(rect.height*dpr);
- const ctx=canvas.getContext("2d");if(!ctx){$("chartstatus").textContent="Chart canvas unavailable";return;}ctx.scale(dpr,dpr);
+ const pixelW=Math.max(1,Math.round(rect.width*dpr)),pixelH=Math.max(1,Math.round(rect.height*dpr));
+ if(pixelW!==chartWidth||pixelH!==chartHeight||dpr!==chartDpr){
+  canvas.width=pixelW;canvas.height=pixelH;chartWidth=pixelW;chartHeight=pixelH;chartDpr=dpr;
+ }
+ const ctx=canvas.getContext("2d");if(!ctx){$("chartstatus").textContent="Chart canvas unavailable";return;}
+ ctx.setTransform(dpr,0,0,dpr,0,0);
  const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);
+ if(!candles.length){$("chartstatus").textContent="Waiting for candle data…";return;}
  let rows=chartTf==="live"?candles.slice():aggregateCandles(candles,chartTf);
- rows=rows.slice(-55);
- if(!rows.length)return;
+ rows=rows.slice(-55);if(!rows.length)return;
  const highs=rows.map(r=>+r[2]),lows=rows.map(r=>+r[3]);
- const max=Math.max(...highs),min=Math.min(...lows),pad=(max-min)*.12||1;
+ const rawMax=Math.max(...highs),rawMin=Math.min(...lows),rawPad=(rawMax-rawMin)*.12||1;
+ const targetMax=rawMax+rawPad,targetMin=rawMin-rawPad;
+ if(smoothMax===null||smoothMin===null){smoothMax=targetMax;smoothMin=targetMin;}
+ else{smoothMax+=(targetMax-smoothMax)*.16;smoothMin+=(targetMin-smoothMin)*.16;}
+ const max=smoothMax,min=smoothMin,range=Math.max(1,max-min);
  const top=12,bottom=H-48,plotH=bottom-top,volTop=H-38,volH=25;
- const y=p=>top+(max+pad-p)/(max-min+2*pad)*plotH;
- const xStep=W/rows.length,cw=Math.max(2,Math.min(9,xStep*.62));
+ const y=p=>top+(max-p)/range*plotH;
+ const slots=55,xStep=W/slots,cw=Math.max(2,Math.min(9,xStep*.62)),offset=slots-rows.length;
  ctx.font="10px -apple-system, sans-serif";ctx.fillStyle="#91a1b8";ctx.strokeStyle="#26354b";ctx.lineWidth=1;
- for(let k=0;k<4;k++){const yy=top+k*plotH/3;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(W,yy);ctx.stroke();ctx.fillText(fmt(max+pad-(max-min+2*pad)*k/3),4,Math.max(10,yy-3));}
- const close=rows.map(r=>+r[4]), e9=ema(close,9),e21=ema(close,21),maxVol=Math.max(...rows.map(r=>+r[5]||0),1);
+ for(let k=0;k<4;k++){const yy=top+k*plotH/3;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(W,yy);ctx.stroke();ctx.fillText(fmt(max-range*k/3),4,Math.max(10,yy-3));}
+ const close=rows.map(r=>+r[4]),e9=ema(close,9),e21=ema(close,21),maxVol=Math.max(...rows.map(r=>+r[5]||0),1);
  rows.forEach((r,i)=>{
-  const xx=i*xStep+xStep/2,open=+r[1],high=+r[2],low=+r[3],cl=+r[4],up=cl>=open,color=up?"#25d695":"#ff657a";
+  const xx=(offset+i)*xStep+xStep/2,open=+r[1],high=+r[2],low=+r[3],cl=+r[4],up=cl>=open,color=up?"#25d695":"#ff657a";
   ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(xx,y(high));ctx.lineTo(xx,y(low));ctx.stroke();
   const yy=Math.min(y(open),y(cl)),hh=Math.max(1,Math.abs(y(open)-y(cl)));
   ctx.fillRect(xx-cw/2,yy,cw,hh);
   const vh=((+r[5]||0)/maxVol)*volH;ctx.globalAlpha=.55;ctx.fillRect(xx-cw/2,volTop+volH-vh,cw,Math.max(1,vh));ctx.globalAlpha=1;
  });
- const line=(vals,color)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();vals.forEach((v,i)=>{const xx=i*xStep+xStep/2,yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();};
+ const line=(vals,color)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();vals.forEach((v,i)=>{const xx=(offset+i)*xStep+xStep/2,yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();};
  line(e9,"#f4c76a");line(e21,"#8ecaff");
  ctx.fillStyle="#91a1b8";ctx.fillText((chartTf==="live"?"LIVE":chartTf+" MIN")+" · "+rows.length+" candles",W-100,H-5);
  $("chartstatus").textContent=(chartTf==="live"?"LIVE TRADE-UPDATING CANDLE":chartTf+"-MINUTE VIEW")+" · "+new Date().toLocaleTimeString();
@@ -135,12 +148,12 @@ function sendAlert(a){
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
 async function cycle(){if(!running)return;try{await fetchCandles();if(!tickerSocket||tickerSocket.readyState===WebSocket.CLOSED)connectLiveTicker();}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC candle feed error: "+e.message;} }
-function setChartTf(tf){chartTf=tf;["tfLive","tf1","tf5","tf15"].forEach(id=>$(id).classList.toggle("active",(id==="tfLive"&&tf==="live")||(id==="tf1"&&tf===1)||(id==="tf5"&&tf===5)||(id==="tf15"&&tf===15)));drawChart();}
+function setChartTf(tf){chartTf=tf;smoothMax=null;smoothMin=null;["tfLive","tf1","tf5","tf15"].forEach(id=>$(id).classList.toggle("active",(id==="tfLive"&&tf==="live")||(id==="tf1"&&tf===1)||(id==="tf5"&&tf===5)||(id==="tf15"&&tf===15)));drawChart();}
 $("tfLive").onclick=()=>setChartTf("live");
 $("tf1").onclick=()=>setChartTf(1);
 $("tf5").onclick=()=>setChartTf(5);
 $("tf15").onclick=()=>setChartTf(15);
-window.addEventListener("resize",drawChart);
+window.addEventListener("resize",()=>{chartWidth=0;chartHeight=0;smoothMax=null;smoothMin=null;scheduleChart();});
 $("save").onclick=()=>{localStorage.setItem("btcSlug",$("slug").value.trim());fetchMarket();};
 $("open").onclick=()=>{const s=$("slug").value.trim();if(s)window.open("https://polymarket.us/event/"+encodeURIComponent(s),"_blank","noopener");};
 $("notify").onclick=async()=>{
