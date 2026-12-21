@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
-const PM_BASE = "https://gateway.polymarket.us/v1/market/slug/";
+const PM_BASE = "https://gateway.polymarket.us/v1";
 let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
 let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
 let chartFrame=0, chartWidth=0, chartHeight=0, chartDpr=0, smoothMax=null, smoothMin=null;
@@ -127,17 +127,36 @@ function render(a){
  drawChart();
  if(a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
 }
+function setPmText(id,value){const el=$(id);if(el)el.textContent=value;}
+function pmAmount(amount){if(amount===null||amount===undefined||amount.value===null||amount.value===undefined)return null;const n=Number(amount.value);return Number.isFinite(n)?n:null;}
+function pmPrice(amount){const n=pmAmount(amount);return n===null?"No quote":"$"+n.toFixed(2)+" ("+(n*100).toFixed(0)+"¢)";}
+async function fetchJson(url){const res=await fetch(url,{cache:"no-store",headers:{"Accept":"application/json"}});if(!res.ok)throw Error("HTTP "+res.status+" from public market data");return {data:await res.json(),headers:res.headers};}
 async function fetchMarket(){
  const slug=$("slug").value.trim();if(!slug)return;
+ setPmText("pmStatus","CHECKING");setPmText("pmMarketState","Checking…");setPmText("pmMarketSlug","—");setPmText("pmBid","—");setPmText("pmAsk","—");setPmText("pmTick","—");setPmText("pmMin","—");setPmText("pmEntry","Entry rule: waiting for verified ask");
  try{
-  const res=await fetch(PM_BASE+encodeURIComponent(slug),{cache:"no-store"});
-  if(!res.ok)throw Error("Market lookup returned "+res.status);
-  const data=await res.json(), m=data.market||data;
-  const sides=m.marketSides||[];
-  const labels=sides.map(s=>`${s.description||s.identifier||"Outcome"}: ${s.price??s.quote?.value??"—"}`).join(" · ");
-  const ptb=m.assetPriceTerms?.priceToBeat?.value;
-  $("market").textContent=(labels||"Market loaded; outcome prices not present in response")+(ptb?` · Price to beat: $${fmt(ptb)}`:"");
- }catch(e){$("market").textContent="Market lookup unavailable: "+e.message+" (BTC signals still work).";}
+  let event=null,market=null,eventActive=null,eventClosed=null;
+  try{
+   const ev=await fetchJson(PM_BASE+"/events/slug/"+encodeURIComponent(slug));event=ev.data.event||ev.data;eventActive=event.active;eventClosed=event.closed;
+   const markets=Array.isArray(event.markets)?event.markets:[];const openMarkets=markets.filter(x=>x.status==="MARKET_STATUS_OPEN");
+   if(openMarkets.length===1)market=openMarkets[0];
+   else if(openMarkets.length>1){setPmText("pmStatus","AMBIGUOUS");setPmText("pmMarketState","Multiple open markets");setPmText("market","This event contains more than one open market. Enter the exact market slug; no market was selected automatically.");return;}
+   else if(markets.length===1)market=markets[0];
+   else if(markets.length>1){setPmText("pmStatus","NO OPEN MARKET");setPmText("pmMarketState","No open market");setPmText("market","No market in this event reports MARKET_STATUS_OPEN.");return;}
+  }catch(eventError){const md=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(slug));market=md.data.market||md.data;}
+  if(!market||!market.slug)throw Error("No market with a market slug was returned.");
+  setPmText("pmMarketSlug",market.slug);const tick=market.orderPriceMinTickSize;const minimum=market.minimumTradeQty;
+  setPmText("pmTick",tick===undefined?"Not supplied":tick);setPmText("pmMin",minimum===undefined?"Not supplied":minimum);
+  const metaOpen=market.status==="MARKET_STATUS_OPEN";setPmText("pmMarketState",market.status||"Status not supplied");
+  const bboResult=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(market.slug)+"/bbo");const md=bboResult.data.marketData||bboResult.data;
+  const bid=pmAmount(md.bestBid),ask=pmAmount(md.bestAsk);setPmText("pmBid",pmPrice(md.bestBid));setPmText("pmAsk",pmPrice(md.bestAsk));
+  const bboOpen=md.state==="MARKET_STATE_OPEN";const eventOpen=event?eventActive===true&&eventClosed===false:true;const verifiedOpen=metaOpen&&bboOpen&&eventOpen;
+  setPmText("pmStatus",verifiedOpen?"VERIFIED OPEN":"CHECK STATUS");
+  const qualifies=verifiedOpen&&ask!==null&&ask<=0.40;
+  setPmText("pmEntry",qualifies?"Entry condition met: best YES ask is at or below $0.40. Read-only indication; no order will be sent.":(ask===null?"Entry condition unavailable: no best YES ask.":"Entry condition not met: best YES ask is $"+ask.toFixed(2)+"; maximum is $0.40."));
+  const age=bboResult.headers.get("age"),cache=bboResult.headers.get("cache-control");let checked="Checked: "+new Date().toLocaleString();if(age)checked+=" · HTTP cache age: "+age+"s";if(cache)checked+=" · "+cache;setPmText("pmChecked",checked);
+  const details=[];if(event)details.push(event.title||event.name||"Event loaded");details.push("BBO state: "+(md.state||"not supplied"));if(bid!==null&&ask!==null)details.push("Spread: "+((ask-bid)*100).toFixed(1)+"¢");if(tick===undefined||minimum===undefined)details.push("Required market limits missing from API response.");setPmText("market",details.join(" · "));
+ }catch(e){setPmText("pmStatus","UNVERIFIED");setPmText("pmMarketState","Unavailable");setPmText("market","Market verification failed: "+e.message+". No values have been assumed.");setPmText("pmChecked","Last attempt: "+new Date().toLocaleString());}
 }
 function sendAlert(a){
  const title=`BTC 5m signal: ${a.direction}`;
