@@ -1,8 +1,7 @@
 const $ = id => document.getElementById(id);
-const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1";
 let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
-let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
+let candles=[], livePrice=null, livePriceTime=null, chartTf="live";
 let chartFrame=0, chartWidth=0, chartHeight=0, chartDpr=0, smoothMax=null, smoothMin=null;
 let activeMarketSlug="", activeEventSlug="", officialTarget=null, marketEndAt=null;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
@@ -25,52 +24,6 @@ function analyze(rows){
  return {price:close.at(-1),e9,e21,rv,mh,vr,score,direction,strength,reasons,change};
 }
 function log(msg){let el=$("log");let line=`${new Date().toLocaleTimeString()} · ${msg}`;el.textContent=(line+"\n"+(el.textContent==="No signals yet."?"":el.textContent)).split("\n").slice(0,8).join("\n");}
-function connectLiveTicker(){
- if(tickerSocket && (tickerSocket.readyState===WebSocket.OPEN || tickerSocket.readyState===WebSocket.CONNECTING))return;
- try{
-  tickerSocket=new WebSocket("wss://ws-feed.exchange.coinbase.com");
-  tickerSocket.onopen=()=>{
-   tickerSocket.send(JSON.stringify({type:"subscribe",product_ids:["BTC-USD"],channels:["ticker"]}));
-   $("connection").textContent="CONNECTING LIVE BTC STREAM";
-  };
-  tickerSocket.onmessage=(event)=>{
-   try{
-    const msg=JSON.parse(event.data);
-    if(msg.type==="ticker"&&msg.product_id==="BTC-USD"){
-     const p=Number(msg.price);
-     if(Number.isFinite(p)){
-      livePrice=p;livePriceTime=new Date();updateLiveCandle(p,livePriceTime);
-      $("btc").textContent="$"+fmt(p);
-      $("updated").textContent="LIVE TRADE · "+livePriceTime.toLocaleTimeString()+" · indicators use 1-minute candles";
-      $("connection").textContent="BTC LIVE STREAM CONNECTED";if(candles.length>=35)render(analyze(candles));
-     }
-    }
-   }catch(e){}
-  };
-  tickerSocket.onerror=()=>{$("connection").textContent="LIVE STREAM ISSUE · RECONNECTING";};
-  tickerSocket.onclose=()=>{
-   $("connection").textContent="LIVE STREAM DISCONNECTED · RECONNECTING";
-   clearTimeout(tickerReconnect);tickerReconnect=setTimeout(connectLiveTicker,3000);
-  };
- }catch(e){
-  $("connection").textContent="LIVE STREAM UNAVAILABLE";
-  clearTimeout(tickerReconnect);tickerReconnect=setTimeout(connectLiveTicker,5000);
- }
-}
-async function fetchCandles(){
- const res=await fetch(COINBASE,{cache:"no-store",headers:{"Accept":"application/json"}});if(!res.ok)throw Error("BTC price feed returned HTTP "+res.status);const raw=await res.json();
- if(!Array.isArray(raw)||raw.length<35)throw Error("BTC price feed returned too little candle data");
- // Coinbase candles: [time, low, high, open, close, volume], newest first.
- candles=raw.slice().sort((a,b)=>a[0]-b[0]).map(c=>[c[0]*1000,c[3],c[2],c[1],c[4],c[5]]);
- const a=analyze(candles);render(a);return a;
-}
-function updateLiveCandle(price, now){
- const bucket=Math.floor(now.getTime()/60000)*60000;
- let last=candles[candles.length-1];
- if(!last || Number(last[0])!==bucket){const open=last?Number(last[4]):price;last=[bucket,open,Math.max(open,price),Math.min(open,price),price,0];candles.push(last);if(candles.length>180)candles.shift();}
- else{last[2]=Math.max(Number(last[2]),price);last[3]=Math.min(Number(last[3]),price);last[4]=price;}
- scheduleChart();
-}
 function aggregateCandles(rows,minutes){
  const map=new Map();
  rows.forEach(r=>{const t=Math.floor(Number(r[0])/(minutes*60000))*(minutes*60000);if(!map.has(t))map.set(t,[t,Number(r[1]),Number(r[2]),Number(r[3]),Number(r[4]),Number(r[5])||0]);else{const g=map.get(t);g[2]=Math.max(g[2],Number(r[2]));g[3]=Math.min(g[3],Number(r[3]));g[4]=Number(r[4]);g[5]+=Number(r[5])||0;}});
@@ -90,7 +43,7 @@ function drawChart(){
  const ctx=canvas.getContext("2d");if(!ctx){$("chartstatus").textContent="Chart canvas unavailable";return;}
  ctx.setTransform(dpr,0,0,dpr,0,0);
  const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);
- if(!candles.length){$("chartstatus").textContent="Waiting for candle data…";return;}
+ if(!candles.length){$("chartstatus").textContent="BRTI reference feed required · no BTC candles available";return;}
  let rows=chartTf==="live"?candles.slice():aggregateCandles(candles,chartTf);
  rows=rows.slice(-55);if(!rows.length)return;
  const highs=rows.map(r=>+r[2]),lows=rows.map(r=>+r[3]);
@@ -261,7 +214,18 @@ function sendAlert(a){
  }
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
-async function cycle(){if(!running)return;try{await fetchCandles();if(!tickerSocket||tickerSocket.readyState===WebSocket.CLOSED)connectLiveTicker();}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC candle feed error: "+e.message;} }
+async function cycle(){
+ if(!running)return;
+ candles=[];livePrice=null;livePriceTime=null;
+ $("connection").textContent="BRTI FEED NOT CONNECTED";
+ $("btc").textContent="—";$("score").textContent="—";$("rsi").textContent="—";
+ $("ema").textContent="—";$("macd").textContent="—";$("volume").textContent="—";
+ $("signal").textContent="WAIT";$("signal").className="signal wait";
+ $("reason").textContent="No verified Polymarket BTC reference-price feed is connected. Direction signals are disabled to avoid misleading readings.";
+ $("updated").textContent="BTC candles and indicators unavailable until authorized BRTI data is connected.";
+ $("chartstatus").textContent="BRTI reference feed required · no BTC candles available";
+ drawChart();
+}
 function setChartTf(tf){chartTf=tf;smoothMax=null;smoothMin=null;["tfLive","tf1","tf5","tf15"].forEach(id=>$(id).classList.toggle("active",(id==="tfLive"&&tf==="live")||(id==="tf1"&&tf===1)||(id==="tf5"&&tf===5)||(id==="tf15"&&tf===15)));drawChart();}
 $("tfLive").onclick=()=>setChartTf("live");
 $("tf1").onclick=()=>setChartTf(1);
@@ -279,4 +243,4 @@ $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 $("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
-fetchMarket();connectLiveTicker();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);
+fetchMarket();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);
