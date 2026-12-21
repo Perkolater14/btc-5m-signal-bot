@@ -14,7 +14,7 @@ h1{font-size:25px;margin:10px 0 4px}.sub{color:var(--muted);font-size:13px}.pane
 label{display:block;color:var(--muted);font-size:12px;margin:12px 0 6px}input{width:100%;background:#0b1423;border:1px solid var(--line);color:white;border-radius:10px;padding:13px;font-size:14px}
 button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:white;font-weight:750;font-size:14px;cursor:pointer;width:100%;margin-top:10px}button.secondary{background:#26354b}button:disabled{opacity:.5}
 .row{display:flex;gap:8px}.row button{flex:1}.muted{color:var(--muted);font-size:12px;line-height:1.5}.status{font-size:12px;color:var(--muted);margin-top:10px}.line{height:1px;background:var(--line);margin:14px 0}.log{font-size:12px;line-height:1.7;max-height:150px;overflow:auto;color:var(--muted)}a{color:#8ecaff}
-.chartwrap{width:100%;height:340px;position:relative;background:#0b1423;border:1px solid var(--line);border-radius:12px;overflow:hidden}\n.liveLineWrap{width:100%;height:130px;position:relative;background:#0b1423;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:10px}\n#liveLineChart{width:100%;height:100%;display:block}
+.chartwrap{width:100%;height:300px;position:relative;background:#0b1423;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 #candleChart{width:100%;height:100%;display:block}
 .charttools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0;width:100%}.charttools button{display:block;width:100%;min-width:0;margin:0;padding:11px 2px;background:#26354b;font-size:12px;line-height:1.2;white-space:nowrap}.charttools button.active{background:#1c6e58}
 .chartlegend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin-top:8px}
@@ -27,7 +27,7 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
 <section class="panel">
  <div class="top"><div class="eyebrow">LIVE BTC CANDLESTICKS</div><div class="muted" id="chartstatus">Waiting for candles</div></div>
  <div class="charttools"><button id="tfLive" class="active">LIVE</button><button id="tf1" class="secondary">1 MIN</button><button id="tf5" class="secondary">5 MIN</button><button id="tf15" class="secondary">15 MIN</button></div>
- <div class="chartwrap"><canvas id="candleChart" aria-label="Live Bitcoin candlestick chart with official Polymarket target line"></canvas></div>\n <div class="eyebrow" style="margin-top:14px">MOVING LIVE BTC PRICE LINE</div>\n <div class="liveLineWrap"><canvas id="liveLineChart" aria-label="Moving live Bitcoin price line graph"></canvas></div>
+ <div class="chartwrap"><canvas id="candleChart" aria-label="Live Bitcoin candlestick chart with official Polymarket target line"></canvas></div>
  <div class="grid" style="margin-top:10px"><div class="metric"><small>POLYMARKET 5-MIN TARGET</small><strong id="targetInfo">Official target unavailable</strong></div><div class="metric"><small>TIME TO SETTLEMENT</small><strong id="countdown">—</strong></div></div>
  <div class="chartlegend"><span style="color:#25d695">● Up candle</span><span style="color:#ff657a">● Down candle</span><span>EMA 9 / EMA 21</span><span>Volume</span><span style="color:#f4c76a">┄ Official target</span></div>
  </section>
@@ -75,4 +75,4 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
 <section class="panel"><div class="eyebrow">IMPORTANT</div><p class="muted">This is an experimental indicator, not a prediction guarantee. The score is a rule-based alignment score, not a calibrated probability of winning. It can be wrong, especially during fast moves, low liquidity, and market transitions. Always verify the active market's rules and price-to-beat.</p></section>
 <div class="status">BTC candles: Coinbase public market data · Polymarket US market lookup: public endpoint. <a href="https://docs.polymarket.us/" target="_blank" rel="noreferrer">API documentation</a>.</div>
 </main>
-<script src="app.js?v=20261221-16-live-line"></script></body></html>
+<script src="app.js?v=20261221-17-compact-overlay"></script></body></html>
