@@ -1,10 +1,10 @@
 # BTC 5-Minute iPhone Signal Bot
 
-The GitHub Pages app is a browser-only BTC chart and public Polymarket market-verification dashboard. It must never contain API secrets.
+The GitHub Pages app is a browser-only BTC chart and public Polymarket market-verification dashboard. It attempts automatic rollover to the next verified open BTC 5-minute event and overlays the Polymarket target only when the official public event metadata supplies `priceToBeat`; otherwise it explicitly displays “Official target pending / unavailable” and does not substitute a Coinbase price. It must never contain API secrets.
 
 ## Polymarket US strategy bot (separate server-side Node process)
 
-The strategy implementation is in `trader/`. It uses the official `polymarket-us` SDK and the exact market approved in chat:
+The strategy implementation is in `trader/`. It uses the official `polymarket-us` SDK. The approved market is the starting market; the bot automatically rolls forward only to the next verified open BTC 5-minute market:
 
 - Market slug: `cpc-btc-updown-5m-2026-12-21-0825z`
 - Buy YES when public best ask is at or below $0.40.
@@ -15,14 +15,14 @@ The strategy implementation is in `trader/`. It uses the official `polymarket-us
 - Approved tick: $0.01; approved minimum quantity: 0.01.
 - `manualOrderIndicator`: `MANUAL_ORDER_INDICATOR_AUTOMATIC`.
 
-**Important market expiry:** this is one specific 5-minute market, not a rolling event selector. The bot stops if this exact market is not open. It never silently switches to a later BTC market.
+**Market rollover:** when the active market closes, the bot searches public Polymarket US event data for the next later BTC 5-minute market, checks the market slug/time sequence, then fetches the selected market and BBO again. It switches only if the market is `MARKET_STATUS_OPEN`, the BBO is `MARKET_STATE_OPEN`, and tick/minimum values still match the approved $0.01 / 0.01 settings. If discovery is ambiguous, stale, unavailable, or limits differ, it stops instead of guessing. The persisted active slug is saved without resetting the spend ledger, last-order time, or order count.
 
 ### Safety design
 
 - Dry run is the default. It logs a would-send decision and does not import the order adapter, load keys, preview, or submit.
 - Live order code is isolated in `live-order-adapter.mjs` and imported only when the user explicitly sets `POLYMARKET_LIVE_TRADING=1`.
 - All order creation passes through one order gateway. It previews every live order, reserves maximum cost to disk before create, and never retries.
-- The persistent `trader/state.json` spend ledger only increases. If it exists but cannot be read, the bot stops.
+- The persistent `trader/state.json` spend ledger only increases and also stores the current market slug. Rollover never resets spending or throttle state. If it exists but cannot be read, the bot stops.
 - Create errors/timeouts create `trader/STOP` and halt. Do not restart or resubmit until the order has been reconciled.
 - Create `trader/STOP` at any time to stop new order attempts. After any ambiguous create error, reconcile the order first; do not delete STOP or restart until the exchange state is known.
 - Every decision and order response is written to `trader/audit.log`. Secrets and signing headers are never logged.
@@ -54,7 +54,7 @@ This runs the strategy loop in dry mode. It uses public market data only and log
 npm run check
 ```
 
-This prints the exact market status, BBO, tick, minimum quantity and what the strategy would do at current prices. It does not import any order-writing module.
+This discovers/verifies the current BTC 5-minute market, prints its status, BBO, tick, minimum quantity and what the strategy would do at current prices. It does not import any order-writing module.
 
 ### Live command (provided for the user; NOT run by the assistant)
 
