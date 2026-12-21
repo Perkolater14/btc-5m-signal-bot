@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1/market/slug/";
 let running=true, notifyOn=false, lastAlert="", lastCandle=0;
-let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null;
+let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf=1;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 function ema(values, period){let k=2/(period+1), out=[]; values.forEach((v,i)=>out.push(i? v*k+out[i-1]*(1-k):v));return out;}
 function rsi(values, period=14){if(values.length<=period)return null;let gains=0,losses=0;for(let i=values.length-period;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gains+=d;else losses+=-d;}if(losses===0)return 100;return 100-100/(1+(gains/period)/(losses/period));}
@@ -61,6 +61,40 @@ async function fetchCandles(){
  candles=raw.slice().sort((a,b)=>a[0]-b[0]).map(c=>[c[0]*1000,c[3],c[2],c[1],c[4],c[5]]);
  const a=analyze(candles);render(a);return a;
 }
+function drawChart(){
+ const canvas=$("candleChart");if(!canvas||!candles.length)return;
+ const rect=canvas.getBoundingClientRect(), dpr=Math.max(1,window.devicePixelRatio||1);
+ canvas.width=Math.floor(rect.width*dpr);canvas.height=Math.floor(rect.height*dpr);
+ const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+ const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);
+ let rows=candles.slice();
+ if(chartTf===5){
+  const grouped=[];
+  for(let i=0;i<rows.length;i+=5){const g=rows.slice(i,i+5);if(g.length){grouped.push([g[0][0],g[0][1],Math.max(...g.map(x=>+x[2])),Math.min(...g.map(x=>+x[3])),g[g.length-1][4],g.reduce((s,x)=>s+(+x[5]||0),0)]);}}
+  rows=grouped;
+ }
+ rows=rows.slice(-55);
+ if(!rows.length)return;
+ const highs=rows.map(r=>+r[2]),lows=rows.map(r=>+r[3]);
+ const max=Math.max(...highs),min=Math.min(...lows),pad=(max-min)*.12||1;
+ const top=12,bottom=H-48,plotH=bottom-top,volTop=H-38,volH=25;
+ const y=p=>top+(max+pad-p)/(max-min+2*pad)*plotH;
+ const xStep=W/rows.length,cw=Math.max(2,Math.min(9,xStep*.62));
+ ctx.font="10px -apple-system, sans-serif";ctx.fillStyle="#91a1b8";ctx.strokeStyle="#26354b";ctx.lineWidth=1;
+ for(let k=0;k<4;k++){const yy=top+k*plotH/3;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(W,yy);ctx.stroke();ctx.fillText(fmt(max+pad-(max-min+2*pad)*k/3),4,Math.max(10,yy-3));}
+ const close=rows.map(r=>+r[4]), e9=ema(close,9),e21=ema(close,21),maxVol=Math.max(...rows.map(r=>+r[5]||0),1);
+ rows.forEach((r,i)=>{
+  const xx=i*xStep+xStep/2,open=+r[1],high=+r[2],low=+r[3],cl=+r[4],up=cl>=open,color=up?"#25d695":"#ff657a";
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(xx,y(high));ctx.lineTo(xx,y(low));ctx.stroke();
+  const yy=Math.min(y(open),y(cl)),hh=Math.max(1,Math.abs(y(open)-y(cl)));
+  ctx.fillRect(xx-cw/2,yy,cw,hh);
+  const vh=((+r[5]||0)/maxVol)*volH;ctx.globalAlpha=.55;ctx.fillRect(xx-cw/2,volTop+volH-vh,cw,Math.max(1,vh));ctx.globalAlpha=1;
+ });
+ const line=(vals,color)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();vals.forEach((v,i)=>{const xx=i*xStep+xStep/2,yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();};
+ line(e9,"#f4c76a");line(e21,"#8ecaff");
+ ctx.fillStyle="#91a1b8";ctx.fillText(chartTf+"m · "+rows.length+" candles",W-100,H-5);
+ $("chartstatus").textContent="Updated "+new Date().toLocaleTimeString();
+}
 function render(a){
  if(livePrice===null)$("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
  $("rsi").textContent=a.rv===null?"—":a.rv.toFixed(1);
@@ -70,7 +104,7 @@ function render(a){
  $("signal").textContent=a.direction;$("signal").className="signal "+(a.direction==="UP"?"up":a.direction==="DOWN"?"down":"wait");
  $("reason").textContent=a.direction==="WAIT"?"Indicators do not agree strongly enough. No alert.":a.reasons.join(" · ");
  $("updated").textContent="Indicators calculated from latest 1-minute candle · score is not a win probability";
- $("connection").textContent="BTC DATA LIVE";
+ drawChart();
  const candleTime=Number(candles.at(-1)[0]);
  if(candleTime!==lastCandle){lastCandle=candleTime;if(a.direction!=="WAIT"&&notifyOn&&a.direction!==lastAlert){sendAlert(a);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";}
 }
@@ -95,6 +129,9 @@ function sendAlert(a){
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
 async function cycle(){if(!running)return;try{await fetchCandles();if(!tickerSocket||tickerSocket.readyState===WebSocket.CLOSED)connectLiveTicker();}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC candle feed error: "+e.message;} }
+$("tf1").onclick=()=>{chartTf=1;$("tf1").classList.add("active");$("tf5").classList.remove("active");drawChart();};
+$("tf5").onclick=()=>{chartTf=5;$("tf5").classList.add("active");$("tf1").classList.remove("active");drawChart();};
+window.addEventListener("resize",drawChart);
 $("save").onclick=()=>{localStorage.setItem("btcSlug",$("slug").value.trim());fetchMarket();};
 $("open").onclick=()=>{const s=$("slug").value.trim();if(s)window.open("https://polymarket.us/event/"+encodeURIComponent(s),"_blank","noopener");};
 $("notify").onclick=async()=>{
