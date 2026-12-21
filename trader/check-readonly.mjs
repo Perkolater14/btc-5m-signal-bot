@@ -2,9 +2,9 @@
 import { getPublicMarketSnapshot } from "./market-data.mjs";
 import { evaluateMarket } from "./strategy-core.mjs";
 
-const { market, bbo, checkedAt } = await getPublicMarketSnapshot();
+const { market, bbo, checkedAt, rolledOver } = await getPublicMarketSnapshot(CONFIG.marketSlug);
 const decision = evaluateMarket({
-  market, bbo, spentUsd: 0, lastOrderAt: 0, ordersThisRun: 0, now: Date.now()
+  market, bbo, expectedMarketSlug: market.slug, spentUsd: 0, lastOrderAt: 0, ordersThisRun: 0, now: Date.now()
 });
 console.log(JSON.stringify({
   checkedAt,
