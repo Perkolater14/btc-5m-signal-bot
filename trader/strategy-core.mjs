@@ -40,7 +40,7 @@ export function evaluateMarket({ market, bbo, spentUsd, expectedMarketSlug = CON
     CONFIG.tif === "TIME_IN_FORCE_IMMEDIATE_OR_CANCEL" &&
     CONFIG.manualOrderIndicator === "MANUAL_ORDER_INDICATOR_AUTOMATIC";
   if (!configIntact) return { action: "STOP", reason: "A user-approved strategy limit has changed." };
-  if (!market || market.slug !== expectedMarketSlug || !/^cpc-btc-updown-5m-\\d{4}-\\d{2}-\\d{2}-\\d{4}z$/i.test(market.slug)) return { action: "STOP", reason: "Market slug does not match the verified BTC 5-minute rollover market." };
+  if (!market || market.slug !== expectedMarketSlug || !/^cpc-btc-updown-5m-\d{4}-\d{2}-\d{2}-\d{4}z$/i.test(market.slug)) return { action: "STOP", reason: "Market slug does not match the verified BTC 5-minute rollover market." };
   if (market.status !== "MARKET_STATUS_OPEN" || bbo?.state !== "MARKET_STATE_OPEN") return { action: "STOP", reason: "Approved market is not open." };
 
   const tick = toNumber(market.orderPriceMinTickSize);
