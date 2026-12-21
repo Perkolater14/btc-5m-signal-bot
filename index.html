@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090f1d"><link rel="manifest" href="manifest.webmanifest">
+<title>BTC 5-Minute Signal</title>
+<style>
+:root{color-scheme:dark;--bg:#090f1d;--panel:#111c2e;--muted:#91a1b8;--line:#26354b;--green:#25d695;--red:#ff657a;--yellow:#f4c76a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef4ff;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+main{max-width:680px;margin:0 auto;padding:20px 0 40px}.top{display:flex;justify-content:space-between;align-items:center}.eyebrow{font-size:11px;letter-spacing:1.5px;color:var(--muted);font-weight:700}.pill{border:1px solid var(--line);border-radius:99px;padding:6px 10px;font-size:12px;color:var(--yellow)}
+h1{font-size:25px;margin:10px 0 4px}.sub{color:var(--muted);font-size:13px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:14px}
+.signal{font-size:36px;font-weight:850;letter-spacing:-1px;margin:5px 0}.wait{color:var(--yellow)}.up{color:var(--green)}.down{color:var(--red)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#0b1423;border-radius:12px;padding:12px}.metric small{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}.metric strong{font-size:18px}
+label{display:block;color:var(--muted);font-size:12px;margin:12px 0 6px}input{width:100%;background:#0b1423;border:1px solid var(--line);color:white;border-radius:10px;padding:13px;font-size:14px}
+button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:white;font-weight:750;font-size:14px;cursor:pointer;width:100%;margin-top:10px}button.secondary{background:#26354b}button:disabled{opacity:.5}
+.row{display:flex;gap:8px}.row button{flex:1}.muted{color:var(--muted);font-size:12px;line-height:1.5}.status{font-size:12px;color:var(--muted);margin-top:10px}.line{height:1px;background:var(--line);margin:14px 0}.log{font-size:12px;line-height:1.7;max-height:150px;overflow:auto;color:var(--muted)}a{color:#8ecaff}
+</style>
+</head>
+<body><main>
+<div class="top"><div class="eyebrow">SIGNALS ONLY · NO TRADING</div><div class="pill" id="connection">NOT CONNECTED</div></div>
+<h1>₿ BTC 5-Minute Signal</h1><div class="sub">Technical setup monitor · 1-minute BTC candles</div>
+<section class="panel">
+ <div class="eyebrow">CURRENT SETUP</div><div class="signal wait" id="signal">WAIT</div>
+ <div class="muted" id="reason">Waiting for live market data. No signal is active.</div>
+ <div class="line"></div>
+ <div class="grid">
+  <div class="metric"><small>BTC / USD</small><strong id="btc">—</strong></div>
+  <div class="metric"><small>SETUP SCORE</small><strong id="score">—</strong></div>
+  <div class="metric"><small>RSI (14)</small><strong id="rsi">—</strong></div>
+  <div class="metric"><small>EMA 9 / 21</small><strong id="ema">—</strong></div>
+  <div class="metric"><small>MACD HISTOGRAM</small><strong id="macd">—</strong></div>
+  <div class="metric"><small>VOLUME vs AVG</small><strong id="volume">—</strong></div>
+ </div>
+ <div class="status" id="updated">No data yet</div>
+</section>
+<section class="panel">
+ <div class="eyebrow">MARKET LINK</div>
+ <label for="slug">Current Polymarket US BTC 5-minute market slug</label>
+ <input id="slug" autocomplete="off" value="btc-updown-5m-2026-12-21-0625z" placeholder="Paste the current market slug">
+ <div class="muted">Paste the active market slug from the market URL. This prototype reads public market details; it does not connect to your account.</div>
+ <div class="row"><button id="save">Save market</button><button class="secondary" id="open">Open market</button></div>
+ <div class="status" id="market">Market odds: waiting for lookup</div>
+</section>
+<section class="panel">
+ <div class="eyebrow">ALERTS</div>
+ <div class="muted">Enable alerts while this dashboard is open. On iPhone, add this site to your Home Screen first to use web-app notifications. This starter version cannot send alerts after the app is closed; background push needs a hosted push server.</div>
+ <div class="row"><button id="notify">Enable alerts</button><button class="secondary" id="toggle">Pause monitor</button></div>
+ <div class="status" id="alertstatus">Alerts not enabled</div>
+ <div class="line"></div><div class="eyebrow">RECENT SIGNALS</div><div class="log" id="log">No signals yet.</div>
+</section>
+<section class="panel"><div class="eyebrow">IMPORTANT</div><p class="muted">This is an experimental indicator, not a prediction guarantee. The score is a rule-based alignment score, not a calibrated probability of winning. It can be wrong, especially during fast moves, low liquidity, and market transitions. Always verify the active market's rules and price-to-beat.</p></section>
+<div class="status">BTC candles: Binance public market data · Polymarket US market lookup: public endpoint. <a href="https://docs.polymarket.us/" target="_blank" rel="noreferrer">API documentation</a>.</div>
+</main>
+<script src="app.js"></script></body></html>
