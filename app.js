@@ -200,7 +200,8 @@ async function fetchMarket(){
    log("Automatically switched to "+market.slug);
   }else activeEventSlug=event?.slug||entered;
   if(!market?.slug||!/^cpc-btc-updown-5m-/i.test(market.slug))throw Error("Selected market is not a verified BTC 5-minute market.");
-  if(activeMarketSlug&&activeMarketSlug!==market.slug){smoothMax=null;smoothMin=null;}\n  activeMarketSlug=market.slug;setPmText("pmMarketSlug",market.slug);
+  if(activeMarketSlug&&activeMarketSlug!==market.slug){smoothMax=null;smoothMin=null;}
+  activeMarketSlug=market.slug;setPmText("pmMarketSlug",market.slug);
   const tick=market.orderPriceMinTickSize,minimum=market.minimumTradeQty;
   setPmText("pmTick",tick===undefined?"Not supplied":tick);setPmText("pmMin",minimum===undefined?"Not supplied":minimum);
   setPmText("pmMarketState",market.status||"Status not supplied");
