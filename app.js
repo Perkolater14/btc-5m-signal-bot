@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1";
 let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
-let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live", livePoints=[];
+let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
 let chartFrame=0, chartWidth=0, chartHeight=0, chartDpr=0, smoothMax=null, smoothMin=null;
 let activeMarketSlug="", activeEventSlug="", officialTarget=null, marketEndAt=null;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
@@ -39,7 +39,7 @@ function connectLiveTicker(){
     if(msg.type==="ticker"&&msg.product_id==="BTC-USD"){
      const p=Number(msg.price);
      if(Number.isFinite(p)){
-      livePrice=p;livePriceTime=new Date();updateLiveCandle(p,livePriceTime);livePoints.push({time:livePriceTime.getTime(),price:p});if(livePoints.length>240)livePoints.shift();
+      livePrice=p;livePriceTime=new Date();updateLiveCandle(p,livePriceTime);
       $("btc").textContent="$"+fmt(p);
       $("updated").textContent="LIVE TRADE · "+livePriceTime.toLocaleTimeString()+" · indicators use 1-minute candles";
       $("connection").textContent="BTC LIVE STREAM CONNECTED";if(candles.length>=35)render(analyze(candles));
@@ -114,11 +114,6 @@ function drawChart(){
  });
  const line=(vals,color)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();vals.forEach((v,i)=>{const xx=(offset+i)*xStep+xStep/2,yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();};
  line(e9,"#f4c76a");line(e21,"#8ecaff");
- if(livePoints.length>1){
-  const pts=livePoints.slice(-180);ctx.save();ctx.strokeStyle="#d8f3ff";ctx.lineWidth=2;ctx.lineJoin="round";ctx.shadowColor="#8ecaff";ctx.shadowBlur=5;ctx.beginPath();
-  pts.forEach((p,i)=>{const xx=(i/(pts.length-1))*(W-8)+4,yy=y(p.price);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();ctx.shadowBlur=0;
-  const lp=pts.at(-1);ctx.fillStyle="#d8f3ff";ctx.beginPath();ctx.arc(W-4,y(lp.price),3,0,Math.PI*2);ctx.fill();ctx.restore();
- }
  if(officialTarget!==null){const ty=y(officialTarget);ctx.save();ctx.strokeStyle="#f4c76a";ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(0,ty);ctx.lineTo(W,ty);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#f4c76a";ctx.font="bold 11px -apple-system, sans-serif";ctx.fillText("POLYMARKET TARGET $"+fmt(officialTarget),8,Math.max(12,ty-6));ctx.restore();}
  ctx.fillStyle="#91a1b8";ctx.fillText((chartTf==="live"?"LIVE":chartTf+" MIN")+" · "+rows.length+" candles",W-100,H-5);
  $("chartstatus").textContent=(chartTf==="live"?"LIVE TRADE-UPDATING CANDLE":chartTf+"-MINUTE VIEW")+" · "+new Date().toLocaleTimeString();
