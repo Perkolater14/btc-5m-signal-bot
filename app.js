@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1/market/slug/";
 let running=true, notifyOn=false, lastAlert="", lastCandle=0;
-let candles=[];
+let candles=[], livePrice=null, livePriceTime=null;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 function ema(values, period){let k=2/(period+1), out=[]; values.forEach((v,i)=>out.push(i? v*k+out[i-1]*(1-k):v));return out;}
 function rsi(values, period=14){if(values.length<=period)return null;let gains=0,losses=0;for(let i=values.length-period;i<values.length;i++){let d=values[i]-values[i-1];if(d>0)gains+=d;else losses+=-d;}if(losses===0)return 100;return 100-100/(1+(gains/period)/(losses/period));}
@@ -22,6 +22,13 @@ function analyze(rows){
  return {price:close.at(-1),e9,e21,rv,mh,vr,score,direction,reasons,change};
 }
 function log(msg){let el=$("log");let line=`${new Date().toLocaleTimeString()} · ${msg}`;el.textContent=(line+"\n"+(el.textContent==="No signals yet."?"":el.textContent)).split("\n").slice(0,8).join("\n");}
+async function fetchTicker(){
+ const res=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/ticker",{cache:"no-store",headers:{"Accept":"application/json"}});
+ if(!res.ok)throw Error("BTC live ticker returned HTTP "+res.status);
+ const t=await res.json();const p=Number(t.price);if(!Number.isFinite(p))throw Error("BTC ticker returned an invalid price");
+ livePrice=p;livePriceTime=t.time||new Date().toISOString();$("btc").textContent="$"+fmt(livePrice);
+ $("updated").textContent="Live ticker checked "+new Date().toLocaleTimeString()+" · indicators use 1-minute candles";
+}
 async function fetchCandles(){
  const res=await fetch(COINBASE,{cache:"no-store",headers:{"Accept":"application/json"}});if(!res.ok)throw Error("BTC price feed returned HTTP "+res.status);const raw=await res.json();
  if(!Array.isArray(raw)||raw.length<35)throw Error("BTC price feed returned too little candle data");
@@ -30,7 +37,7 @@ async function fetchCandles(){
  const a=analyze(candles);render(a);return a;
 }
 function render(a){
- $("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
+ if(livePrice===null)$("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
  $("rsi").textContent=a.rv===null?"—":a.rv.toFixed(1);
  $("ema").textContent=fmt(a.e9)+" / "+fmt(a.e21);
  $("macd").textContent=a.mh===null?"—":a.mh.toFixed(2);
@@ -62,7 +69,7 @@ function sendAlert(a){
  }
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
-async function cycle(){if(!running)return;try{await fetchCandles();$("connection").textContent="BTC DATA LIVE";}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC feed error: "+e.message;} }
+async function cycle(){if(!running)return;try{await Promise.all([fetchTicker(),fetchCandles()]);$("connection").textContent="BTC DATA LIVE · POLLED EVERY 5 SEC";}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC feed error: "+e.message;} }
 $("save").onclick=()=>{localStorage.setItem("btcSlug",$("slug").value.trim());fetchMarket();};
 $("open").onclick=()=>{const s=$("slug").value.trim();if(s)window.open("https://polymarket.us/event/"+encodeURIComponent(s),"_blank","noopener");};
 $("notify").onclick=async()=>{
@@ -73,4 +80,4 @@ $("notify").onclick=async()=>{
 $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause monitor":"Resume monitor";if(running)cycle();};
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
-fetchMarket();cycle();setInterval(cycle,10000);setInterval(fetchMarket,30000);
+fetchMarket();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);
