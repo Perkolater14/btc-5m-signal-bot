@@ -62,10 +62,10 @@ async function fetchCandles(){
  const a=analyze(candles);render(a);return a;
 }
 function drawChart(){
- const canvas=$("candleChart");if(!canvas||!candles.length)return;
+ const canvas=$("candleChart");if(!canvas)return;if(!candles.length){$("chartstatus").textContent="Waiting for candle data…";return;}
  const rect=canvas.getBoundingClientRect(), dpr=Math.max(1,window.devicePixelRatio||1);
  canvas.width=Math.floor(rect.width*dpr);canvas.height=Math.floor(rect.height*dpr);
- const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+ const ctx=canvas.getContext("2d");if(!ctx){$("chartstatus").textContent="Chart canvas unavailable";return;}ctx.scale(dpr,dpr);
  const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);
  let rows=candles.slice();
  if(chartTf===5){
@@ -93,7 +93,7 @@ function drawChart(){
  const line=(vals,color)=>{ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();vals.forEach((v,i)=>{const xx=i*xStep+xStep/2,yy=y(v);if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);});ctx.stroke();};
  line(e9,"#f4c76a");line(e21,"#8ecaff");
  ctx.fillStyle="#91a1b8";ctx.fillText(chartTf+"m · "+rows.length+" candles",W-100,H-5);
- $("chartstatus").textContent="Updated "+new Date().toLocaleTimeString();
+ $("chartstatus").textContent="LIVE · "+chartTf+"-minute candles · "+new Date().toLocaleTimeString();
 }
 function render(a){
  if(livePrice===null)$("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
