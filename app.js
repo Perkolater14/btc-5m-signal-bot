@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const BINANCE = "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=100";
+const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1/market/slug/";
 let running=true, notifyOn=false, lastAlert="", lastCandle=0;
 let candles=[];
@@ -23,8 +23,11 @@ function analyze(rows){
 }
 function log(msg){let el=$("log");let line=`${new Date().toLocaleTimeString()} · ${msg}`;el.textContent=(line+"\n"+(el.textContent==="No signals yet."?"":el.textContent)).split("\n").slice(0,8).join("\n");}
 async function fetchCandles(){
- const res=await fetch(BINANCE,{cache:"no-store"});if(!res.ok)throw Error("BTC data request failed");const rows=await res.json();
- candles=rows;const a=analyze(rows);render(a);return a;
+ const res=await fetch(COINBASE,{cache:"no-store",headers:{"Accept":"application/json"}});if(!res.ok)throw Error("BTC price feed returned HTTP "+res.status);const raw=await res.json();
+ if(!Array.isArray(raw)||raw.length<35)throw Error("BTC price feed returned too little candle data");
+ // Coinbase candles: [time, low, high, open, close, volume], newest first.
+ candles=raw.slice().sort((a,b)=>a[0]-b[0]).map(c=>[c[0]*1000,c[3],c[2],c[1],c[4],c[5]]);
+ const a=analyze(candles);render(a);return a;
 }
 function render(a){
  $("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
@@ -59,7 +62,7 @@ function sendAlert(a){
  }
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
-async function cycle(){if(!running)return;try{await fetchCandles();$("connection").textContent="BTC DATA LIVE";}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent=e.message;} }
+async function cycle(){if(!running)return;try{await fetchCandles();$("connection").textContent="BTC DATA LIVE";}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC feed error: "+e.message;} }
 $("save").onclick=()=>{localStorage.setItem("btcSlug",$("slug").value.trim());fetchMarket();};
 $("open").onclick=()=>{const s=$("slug").value.trim();if(s)window.open("https://polymarket.us/event/"+encodeURIComponent(s),"_blank","noopener");};
 $("notify").onclick=async()=>{
