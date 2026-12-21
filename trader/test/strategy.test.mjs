@@ -104,3 +104,16 @@ test("missing best ask never triggers an order", () => {
   const d = evaluateMarket({ market, bbo: { ...bbo, bestAsk: null }, spentUsd: 0, now: 100_000 });
   assert.equal(d.action, "WAIT");
 });
+
+test("verified next five-minute BTC market slug is accepted without resetting strategy limits", () => {
+  const nextMarket = { ...market, slug: "cpc-btc-updown-5m-2026-12-21-0830z" };
+  const d = evaluateMarket({ market: nextMarket, bbo, expectedMarketSlug: nextMarket.slug, spentUsd: 0, now: 100_000 });
+  assert.equal(d.action, "ORDER");
+  assert.equal(d.order.marketSlug, nextMarket.slug);
+  assert.equal(d.order.price.value, "0.40");
+});
+
+test("a non-BTC or malformed rollover slug is rejected", () => {
+  const invalid = { ...market, slug: "cpc-eth-updown-5m-2026-12-21-0830z" };
+  assert.equal(evaluateMarket({ market: invalid, bbo, expectedMarketSlug: invalid.slug, spentUsd: 0, now: 100_000 }).action, "STOP");
+});
