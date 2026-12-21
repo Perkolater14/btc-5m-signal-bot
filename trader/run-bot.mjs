@@ -44,8 +44,19 @@ async function sendOrder(decision, state, now) {
     auditPath,
     beforeCreate: async () => {
       if (await stopped()) throw new Error("STOP file appeared before order create.");
+      // Re-read market status, tick, minimum size and BBO immediately before create.
+      const fresh = await getPublicMarketSnapshot();
       const latest = await loadState();
-      const next = await reserveSpend(latest, decision.maxCostUsd, now);
+      const finalCheck = evaluateMarket({
+        market: fresh.market, bbo: fresh.bbo, spentUsd: latest.spentUsd,
+        lastOrderAt: latest.lastOrderAt, ordersThisRun, now: Date.now()
+      });
+      if (finalCheck.action !== "ORDER" || finalCheck.quantity < decision.order.quantity ||
+          finalCheck.order.price.value !== decision.order.price.value) {
+        throw new Error("Final pre-create market/limit check failed. No order was created.");
+      }
+      if (await stopped()) throw new Error("STOP file appeared during final validation.");
+      const next = await reserveSpend(latest, decision.maxCostUsd, Date.now());
       state.spentUsd = next.spentUsd;
       state.lastOrderAt = next.lastOrderAt;
       ordersThisRun += 1;
@@ -54,7 +65,18 @@ async function sendOrder(decision, state, now) {
   await submitLiveOrder(decision.order, hooks);
 }
 
+function inThursdayMaintenanceWindow(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const weekday = parts.find(p => p.type === "weekday")?.value;
+  const hour = Number(parts.find(p => p.type === "hour")?.value);
+  return weekday === "Thu" && hour >= 6 && hour < 8;
+}
+
 async function cycle() {
+  if (inThursdayMaintenanceWindow()) {
+    console.log("Thursday 6–8 AM ET maintenance window; pausing public-data checks.");
+    return true;
+  }
   if (await stopped()) {
     console.error("STOP file is present. Bot halted.");
     process.exitCode = 1;
