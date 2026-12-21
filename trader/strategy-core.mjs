@@ -31,6 +31,15 @@ export function affordableQuantity(remainingUsd, marketMinQty) {
 }
 
 export function evaluateMarket({ market, bbo, spentUsd, lastOrderAt = 0, ordersThisRun = 0, now = Date.now() }) {
+  const configIntact = CONFIG.side === "YES" && CONFIG.intent === "ORDER_INTENT_BUY_LONG" &&
+    CONFIG.triggerBestAskMax === 0.40 && CONFIG.limitPrice === 0.40 &&
+    CONFIG.maxContractsPerOrder === 2 && CONFIG.maxOrdersPerRun === 5 &&
+    CONFIG.maxTotalSpendUsd === 2.00 && CONFIG.checkIntervalMs === 30_000 &&
+    CONFIG.minOrderIntervalMs === 60_000 && CONFIG.tickSize === 0.01 &&
+    CONFIG.minimumTradeQty === 0.01 && CONFIG.orderType === "ORDER_TYPE_LIMIT" &&
+    CONFIG.tif === "TIME_IN_FORCE_IMMEDIATE_OR_CANCEL" &&
+    CONFIG.manualOrderIndicator === "MANUAL_ORDER_INDICATOR_AUTOMATIC";
+  if (!configIntact) return { action: "STOP", reason: "A user-approved strategy limit has changed." };
   if (!market || market.slug !== CONFIG.marketSlug) return { action: "STOP", reason: "Market slug does not match the approved market." };
   if (market.status !== "MARKET_STATUS_OPEN" || bbo?.state !== "MARKET_STATE_OPEN") return { action: "STOP", reason: "Approved market is not open." };
 
