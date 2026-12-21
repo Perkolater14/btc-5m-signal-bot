@@ -45,31 +45,30 @@ async function sendOrder(decision, state, now) {
     return;
   }
 
-  // Order-capable module is not imported unless the user explicitly enables live mode.
   const { submitLiveOrder } = await import("./live-order-adapter.mjs");
   const hooks = {
     stopPath,
     auditPath,
     beforeCreate: async () => {
       if (await stopped()) throw new Error("STOP file appeared before order create.");
-      // Recheck every approved market field and the BBO immediately before create.
-      const fresh = await getPublicMarketSnapshot(latest.activeMarketSlug || CONFIG.marketSlug);
       const latest = await loadState();
+      const fresh = await getPublicMarketSnapshot(latest.activeMarketSlug || CONFIG.marketSlug);
       const finalCheck = evaluateMarket({
         market: fresh.market,
         bbo: fresh.bbo,
+        expectedMarketSlug: decision.order.marketSlug,
         spentUsd: latest.spentUsd,
         lastOrderAt: latest.lastOrderAt,
         ordersThisRun,
         now: Date.now()
       });
-      if (finalCheck.action !== "ORDER" ||
+      if (fresh.rolledOver || finalCheck.action !== "ORDER" ||
           finalCheck.quantity < decision.order.quantity ||
-          finalCheck.order.price.value !== decision.order.price.value) {
+          finalCheck.order.price.value !== decision.order.price.value ||
+          fresh.market.slug !== decision.order.marketSlug) {
         throw new Error("Final pre-create market/limit validation failed. No order was created.");
       }
       if (await stopped()) throw new Error("STOP file appeared during final validation.");
-      // Monotonic ledger reservation is written before the create request.
       const next = await reserveSpend(latest, decision.maxCostUsd, Date.now());
       state.spentUsd = next.spentUsd;
       state.lastOrderAt = next.lastOrderAt;
@@ -89,17 +88,26 @@ async function cycle() {
     process.exitCode = 1;
     return false;
   }
-  const state = await loadState(); // Existing but unreadable ledger = fail closed.
-  const { market, bbo, checkedAt } = await getPublicMarketSnapshot();
+  const state = await loadState();
+  const previousSlug = state.activeMarketSlug || CONFIG.marketSlug;
+  const snapshot = await getPublicMarketSnapshot(previousSlug);
+  const { market, bbo, checkedAt } = snapshot;
+  if (market.slug !== previousSlug) {
+    const saved = await saveActiveMarket(state, market.slug);
+    Object.assign(state, saved);
+    await audit("market_rollover", { from: previousSlug, to: market.slug, checkedAt });
+    console.log("Verified market rollover:", previousSlug, "→", market.slug);
+  }
   const lastOrderAt = live ? state.lastOrderAt : Math.max(state.lastOrderAt, lastDryWouldOrderAt);
   const decision = evaluateMarket({
-    market, bbo, spentUsd: state.spentUsd, expectedMarketSlug: state.activeMarketSlug, lastOrderAt, ordersThisRun, now: Date.now()
+    market, bbo, spentUsd: state.spentUsd, expectedMarketSlug: state.activeMarketSlug,
+    lastOrderAt, ordersThisRun, now: Date.now()
   });
   await audit("decision", {
     decision: decision.action, reason: decision.reason, checkedAt, marketSlug: market.slug
   });
   if (decision.action === "ORDER") await sendOrder(decision, state, Date.now());
-  else console.log(new Date().toISOString(), decision.action, decision.reason);
+  else console.log(new Date().toISOString(), market.slug, decision.action, decision.reason);
   return decision.action !== "STOP";
 }
 
