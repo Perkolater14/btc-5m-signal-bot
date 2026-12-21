@@ -30,7 +30,7 @@ export function affordableQuantity(remainingUsd, marketMinQty) {
   return 0;
 }
 
-export function evaluateMarket({ market, bbo, spentUsd, lastOrderAt = 0, ordersThisRun = 0, now = Date.now() }) {
+export function evaluateMarket({ market, bbo, spentUsd, expectedMarketSlug = CONFIG.marketSlug, lastOrderAt = 0, ordersThisRun = 0, now = Date.now() }) {
   const configIntact = CONFIG.side === "YES" && CONFIG.intent === "ORDER_INTENT_BUY_LONG" &&
     CONFIG.triggerBestAskMax === 0.40 && CONFIG.limitPrice === 0.40 &&
     CONFIG.maxContractsPerOrder === 2 && CONFIG.maxOrdersPerRun === 5 &&
@@ -40,7 +40,7 @@ export function evaluateMarket({ market, bbo, spentUsd, lastOrderAt = 0, ordersT
     CONFIG.tif === "TIME_IN_FORCE_IMMEDIATE_OR_CANCEL" &&
     CONFIG.manualOrderIndicator === "MANUAL_ORDER_INDICATOR_AUTOMATIC";
   if (!configIntact) return { action: "STOP", reason: "A user-approved strategy limit has changed." };
-  if (!market || market.slug !== CONFIG.marketSlug) return { action: "STOP", reason: "Market slug does not match the approved market." };
+  if (!market || market.slug !== expectedMarketSlug || !/^cpc-btc-updown-5m-\\d{4}-\\d{2}-\\d{2}-\\d{4}z$/i.test(market.slug)) return { action: "STOP", reason: "Market slug does not match the verified BTC 5-minute rollover market." };
   if (market.status !== "MARKET_STATUS_OPEN" || bbo?.state !== "MARKET_STATE_OPEN") return { action: "STOP", reason: "Approved market is not open." };
 
   const tick = toNumber(market.orderPriceMinTickSize);
@@ -73,7 +73,7 @@ export function evaluateMarket({ market, bbo, spentUsd, lastOrderAt = 0, ordersT
     quantity,
     maxCostUsd,
     order: {
-      marketSlug: CONFIG.marketSlug,
+      marketSlug: market.slug,
       intent: CONFIG.intent,
       type: CONFIG.orderType,
       price: { value: CONFIG.limitPrice.toFixed(2), currency: "USD" },
