@@ -1,0 +1,16 @@
+{
+  "name": "btc-5m-signal-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bot": "node trader/run-bot.mjs",
+    "check": "node trader/check-readonly.mjs",
+    "test": "node --test trader/test/*.test.mjs"
+  },
+  "dependencies": {
+    "polymarket-us": "*"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
