@@ -24,7 +24,7 @@ The strategy implementation is in `trader/`. It uses the official `polymarket-us
 - All order creation passes through one order gateway. It previews every live order, reserves maximum cost to disk before create, and never retries.
 - The persistent `trader/state.json` spend ledger only increases. If it exists but cannot be read, the bot stops.
 - Create errors/timeouts create `trader/STOP` and halt. Do not restart or resubmit until the order has been reconciled.
-- Create `trader/STOP` at any time to stop new order attempts.
+- Create `trader/STOP` at any time to stop new order attempts. After any ambiguous create error, reconcile the order first; do not delete STOP or restart until the exchange state is known.
 - Every decision and order response is written to `trader/audit.log`. Secrets and signing headers are never logged.
 - No `.env` file is loaded by the code. Credentials are read only from process environment variables.
 - Never deploy the Node bot or API keys to GitHub Pages, a browser, GitHub Actions, or a shared cloud environment. The iPhone PWA is not a secure trading runtime.
