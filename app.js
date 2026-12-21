@@ -172,6 +172,26 @@ function updateCountdown(){
  const seconds=Math.max(0,Math.ceil((marketEndAt-Date.now())/1000));
  el.textContent=seconds===0?"Settling":Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
 }
+async function refreshBboOnly(){
+ if(!activeMarketSlug)return;
+ try{
+  const result=await fetchJson(PM_BASE+"/markets/"+encodeURIComponent(activeMarketSlug)+"/bbo");
+  const md=result.data.marketData||result.data;
+  const bid=pmAmount(md.bestBid),ask=pmAmount(md.bestAsk);
+  setPmText("pmBid",pmPrice(md.bestBid));setPmText("pmAsk",pmPrice(md.bestAsk));
+  const age=result.headers.get("age");
+  let checked="BBO refreshed: "+new Date().toLocaleTimeString();
+  if(age)checked+=" · HTTP cache age: "+age+"s";
+  setPmText("pmChecked",checked);
+  const verified=md.state==="MARKET_STATE_OPEN";
+  if(!verified)setPmText("pmStatus","CHECK STATUS");
+  const qualifies=verified&&ask!==null&&ask<=0.40;
+  setPmText("pmEntry",qualifies?"Entry condition met: best YES ask is at or below $0.40. Read-only indication; no order will be sent.":(ask===null?"Entry condition unavailable: no best YES ask.":"Entry condition not met: best YES ask is "+(ask===null?"unavailable":"$"+ask.toFixed(2))+"; maximum is $0.40."));
+ }catch(e){
+  setPmText("pmChecked","BBO refresh failed: "+e.message+" · full verification will retry");
+  setPmText("pmStatus","STALE / CHECKING");
+ }
+}
 async function fetchMarket(){
  const entered=$("slug").value.trim();if(!entered)return;
  setPmText("pmStatus","CHECKING");setPmText("pmMarketState","Checking…");setPmText("pmMarketSlug","—");setPmText("pmBid","—");setPmText("pmAsk","—");setPmText("pmTick","—");setPmText("pmMin","—");setPmText("pmEntry","Entry rule: waiting for verified ask");
@@ -258,4 +278,4 @@ $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 $("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
-fetchMarket();connectLiveTicker();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);setInterval(updateCountdown,1000);
+fetchMarket();connectLiveTicker();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);
