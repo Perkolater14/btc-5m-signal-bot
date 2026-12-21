@@ -86,3 +86,21 @@ test("create error creates STOP and does not retry", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("one-order-per-minute, five-order run cap, and cumulative spend cap are enforced", () => {
+  assert.equal(evaluateMarket({ market, bbo, spentUsd: 0, lastOrderAt: 50_000, now: 90_000 }).action, "WAIT");
+  assert.equal(evaluateMarket({ market, bbo, spentUsd: 0, lastOrderAt: 0, ordersThisRun: 5, now: 100_000 }).action, "STOP");
+  assert.equal(evaluateMarket({ market, bbo, spentUsd: 2, now: 100_000 }).action, "STOP");
+});
+
+test("remaining budget reduces order quantity instead of exceeding the $2 cap", () => {
+  const d = evaluateMarket({ market, bbo, spentUsd: 1.70, now: 100_000 });
+  assert.equal(d.action, "ORDER");
+  assert.ok(d.order.quantity < 2);
+  assert.ok(1.70 + d.maxCostUsd <= 2.00);
+});
+
+test("missing best ask never triggers an order", () => {
+  const d = evaluateMarket({ market, bbo: { ...bbo, bestAsk: null }, spentUsd: 0, now: 100_000 });
+  assert.equal(d.action, "WAIT");
+});
