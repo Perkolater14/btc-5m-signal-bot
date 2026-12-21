@@ -134,7 +134,7 @@ function pmAmount(amount){if(amount===null||amount===undefined||amount.value===n
 function pmPrice(amount){const n=pmAmount(amount);return n===null?"No quote":"$"+n.toFixed(2)+" ("+(n*100).toFixed(0)+"¢)";}
 async function fetchJson(url){const res=await fetch(url,{cache:"no-store",headers:{"Accept":"application/json"}});if(!res.ok)throw Error("HTTP "+res.status+" from public market data");return {data:await res.json(),headers:res.headers};}
 function parseMarketStart(slug){
- const m=String(slug||"").match(/(\\d{4})-(\\d{2})-(\\d{2})-(\\d{2})(\\d{2})z$/i);
+ const m=String(slug||"").match(/(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})z$/i);
  return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]):null;
 }
 function targetFrom(event,market){
