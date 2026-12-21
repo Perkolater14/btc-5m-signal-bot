@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1";
 let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
-let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
+let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live", livePoints=[];
 let chartFrame=0, chartWidth=0, chartHeight=0, chartDpr=0, smoothMax=null, smoothMin=null;
 let activeMarketSlug="", activeEventSlug="", officialTarget=null, marketEndAt=null;
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
@@ -39,10 +39,10 @@ function connectLiveTicker(){
     if(msg.type==="ticker"&&msg.product_id==="BTC-USD"){
      const p=Number(msg.price);
      if(Number.isFinite(p)){
-      livePrice=p;livePriceTime=new Date();updateLiveCandle(p,livePriceTime);
+      livePrice=p;livePriceTime=new Date();updateLiveCandle(p,livePriceTime);livePoints.push({time:livePriceTime.getTime(),price:p});if(livePoints.length>240)livePoints.shift();
       $("btc").textContent="$"+fmt(p);
       $("updated").textContent="LIVE TRADE · "+livePriceTime.toLocaleTimeString()+" · indicators use 1-minute candles";
-      $("connection").textContent="BTC LIVE STREAM CONNECTED";
+      $("connection").textContent="BTC LIVE STREAM CONNECTED";if(candles.length>=35)render(analyze(candles));
      }
     }
    }catch(e){}
@@ -78,7 +78,7 @@ function aggregateCandles(rows,minutes){
 }
 function scheduleChart(){
  if(chartFrame)return;
- chartFrame=requestAnimationFrame(()=>{chartFrame=0;drawChart();});
+ chartFrame=requestAnimationFrame(()=>{chartFrame=0;drawChart();drawLiveLine();});
 }
 function drawChart(){
  const canvas=$("candleChart");if(!canvas)return;
@@ -117,6 +117,22 @@ function drawChart(){
  if(officialTarget!==null){const ty=y(officialTarget);ctx.save();ctx.strokeStyle="#f4c76a";ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(0,ty);ctx.lineTo(W,ty);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#f4c76a";ctx.font="bold 11px -apple-system, sans-serif";ctx.fillText("POLYMARKET TARGET $"+fmt(officialTarget),8,Math.max(12,ty-6));ctx.restore();}
  ctx.fillStyle="#91a1b8";ctx.fillText((chartTf==="live"?"LIVE":chartTf+" MIN")+" · "+rows.length+" candles",W-100,H-5);
  $("chartstatus").textContent=(chartTf==="live"?"LIVE TRADE-UPDATING CANDLE":chartTf+"-MINUTE VIEW")+" · "+new Date().toLocaleTimeString();
+}
+function drawLiveLine(){
+ const canvas=$("liveLineChart");if(!canvas)return;
+ const rect=canvas.getBoundingClientRect(),dpr=Math.max(1,window.devicePixelRatio||1);
+ const pw=Math.max(1,Math.round(rect.width*dpr)),ph=Math.max(1,Math.round(rect.height*dpr));
+ if(canvas.width!==pw||canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
+ const ctx=canvas.getContext("2d");if(!ctx)return;
+ ctx.setTransform(dpr,0,0,dpr,0,0);const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);
+ if(livePoints.length<2){ctx.fillStyle="#91a1b8";ctx.font="12px -apple-system, sans-serif";ctx.fillText("Waiting for live BTC trades…",12,24);return;}
+ const pts=livePoints.slice(-180),prices=pts.map(p=>p.price),lo=Math.min(...prices),hi=Math.max(...prices),pad=(hi-lo)*.12||1,min=lo-pad,max=hi+pad,range=max-min;
+ ctx.strokeStyle="#26354b";ctx.lineWidth=1;for(let i=1;i<=3;i++){const y=i*H/4;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+ const up=prices.at(-1)>=prices[0];ctx.strokeStyle=up?"#25d695":"#ff657a";ctx.lineWidth=2;ctx.lineJoin="round";ctx.beginPath();
+ pts.forEach((p,i)=>{const x=i/(pts.length-1)*W,y=(max-p.price)/range*(H-18)+9;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();
+ const last=prices.at(-1),y=(max-last)/range*(H-18)+9;ctx.fillStyle=up?"#25d695":"#ff657a";ctx.beginPath();ctx.arc(W-2,y,3.5,0,Math.PI*2);ctx.fill();
+ ctx.font="bold 11px -apple-system, sans-serif";ctx.fillText("$"+fmt(last),8,14);
+ ctx.fillStyle="#91a1b8";ctx.font="10px -apple-system, sans-serif";ctx.fillText("LIVE TICK LINE · "+pts.length+" recent trades",8,H-4);
 }
 function render(a){
  if(livePrice===null)$("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
