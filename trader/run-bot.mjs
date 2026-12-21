@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { CONFIG } from "./config.mjs";
 import { getPublicMarketSnapshot } from "./market-data.mjs";
 import { evaluateMarket } from "./strategy-core.mjs";
-import { loadState, reserveSpend } from "./state-store.mjs";
+import { loadState, reserveSpend, saveActiveMarket } from "./state-store.mjs";
 
 const live = process.env.POLYMARKET_LIVE_TRADING === "1";
 const stopPath = CONFIG.stopFile.pathname;
@@ -33,7 +33,7 @@ async function sendOrder(decision, state, now) {
     ordersThisRun += 1;
     const message = {
       mode: "DRY_RUN_WOULD_SEND",
-      marketSlug: CONFIG.marketSlug,
+      marketSlug: decision.order.marketSlug,
       bestAsk: decision.bestAsk,
       order: decision.order,
       maxCostIncludingFeeReserveUsd: decision.maxCostUsd,
@@ -53,7 +53,7 @@ async function sendOrder(decision, state, now) {
     beforeCreate: async () => {
       if (await stopped()) throw new Error("STOP file appeared before order create.");
       // Recheck every approved market field and the BBO immediately before create.
-      const fresh = await getPublicMarketSnapshot();
+      const fresh = await getPublicMarketSnapshot(latest.activeMarketSlug || CONFIG.marketSlug);
       const latest = await loadState();
       const finalCheck = evaluateMarket({
         market: fresh.market,
@@ -93,10 +93,10 @@ async function cycle() {
   const { market, bbo, checkedAt } = await getPublicMarketSnapshot();
   const lastOrderAt = live ? state.lastOrderAt : Math.max(state.lastOrderAt, lastDryWouldOrderAt);
   const decision = evaluateMarket({
-    market, bbo, spentUsd: state.spentUsd, lastOrderAt, ordersThisRun, now: Date.now()
+    market, bbo, spentUsd: state.spentUsd, expectedMarketSlug: state.activeMarketSlug, lastOrderAt, ordersThisRun, now: Date.now()
   });
   await audit("decision", {
-    decision: decision.action, reason: decision.reason, checkedAt, marketSlug: CONFIG.marketSlug
+    decision: decision.action, reason: decision.reason, checkedAt, marketSlug: market.slug
   });
   if (decision.action === "ORDER") await sendOrder(decision, state, Date.now());
   else console.log(new Date().toISOString(), decision.action, decision.reason);
