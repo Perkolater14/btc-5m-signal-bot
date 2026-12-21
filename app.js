@@ -138,8 +138,14 @@ function parseMarketStart(slug){
  return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]):null;
 }
 function targetFrom(event,market){
- const raw=event?.eventMetadata?.priceToBeat ?? market?.eventMetadata?.priceToBeat ??
-   event?.metadata?.priceToBeat ?? market?.metadata?.priceToBeat;
+ const readMeta=value=>{
+  if(value&&typeof value==="object")return value;
+  if(typeof value==="string"){try{return JSON.parse(value);}catch{return null;}}
+  return null;
+ };
+ const em=readMeta(event?.eventMetadata)||readMeta(event?.metadata);
+ const mm=readMeta(market?.eventMetadata)||readMeta(market?.metadata);
+ const raw=em?.priceToBeat??mm?.priceToBeat??event?.priceToBeat??market?.priceToBeat;
  const n=Number(raw);
  return raw!==null&&raw!==undefined&&Number.isFinite(n)&&n>0?n:null;
 }
