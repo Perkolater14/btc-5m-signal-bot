@@ -44,7 +44,7 @@ function render(a){
  $("volume").textContent=a.vr.toFixed(2)+"×";
  $("signal").textContent=a.direction;$("signal").className="signal "+(a.direction==="UP"?"up":a.direction==="DOWN"?"down":"wait");
  $("reason").textContent=a.direction==="WAIT"?"Indicators do not agree strongly enough. No alert.":a.reasons.join(" · ");
- $("updated").textContent="Updated "+new Date().toLocaleTimeString()+" · score is not a win probability";
+ $("updated").textContent="Indicators calculated from latest 1-minute candle · score is not a win probability";
  $("connection").textContent="BTC DATA LIVE";
  const candleTime=Number(candles.at(-1)[0]);
  if(candleTime!==lastCandle){lastCandle=candleTime;if(a.direction!=="WAIT"&&notifyOn&&a.direction!==lastAlert){sendAlert(a);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";}
@@ -69,7 +69,7 @@ function sendAlert(a){
  }
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
-async function cycle(){if(!running)return;try{await Promise.all([fetchTicker(),fetchCandles()]);$("connection").textContent="BTC DATA LIVE · POLLED EVERY 5 SEC";}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC feed error: "+e.message;} }
+async function cycle(){if(!running)return;try{await fetchCandles();await fetchTicker();$("connection").textContent="BTC DATA LIVE · TICKER CHECKED EVERY 5 SEC";}catch(e){$("connection").textContent="DATA ERROR";$("reason").textContent="BTC feed error: "+e.message;} }
 $("save").onclick=()=>{localStorage.setItem("btcSlug",$("slug").value.trim());fetchMarket();};
 $("open").onclick=()=>{const s=$("slug").value.trim();if(s)window.open("https://polymarket.us/event/"+encodeURIComponent(s),"_blank","noopener");};
 $("notify").onclick=async()=>{
