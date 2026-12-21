@@ -1,0 +1,9 @@
+{
+  "name":"BTC 5-Minute Signal",
+  "short_name":"BTC Signal",
+  "start_url":"./",
+  "display":"standalone",
+  "background_color":"#090f1d",
+  "theme_color":"#090f1d",
+  "description":"Signals-only BTC 5-minute market monitor"
+}
