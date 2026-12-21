@@ -20,8 +20,9 @@ function analyze(rows){
  if(rv!==null){if(rv>52&&rv<72){score++;reasons.push("RSI supports bullish momentum");}else if(rv<48&&rv>28){score--;reasons.push("RSI supports bearish momentum");}}
  if(change>0.025)score++;else if(change< -0.025)score--;
  if(vr>1.15){if(change>0)score++;else if(change<0)score--;}
- let direction="WAIT";if(score>=3)direction="UP";if(score<=-3)direction="DOWN";
- return {price:close.at(-1),e9,e21,rv,mh,vr,score,direction,reasons,change};
+ let direction=score>0?"UP":score<0?"DOWN":"WAIT";
+ const strength=Math.abs(score)>=3?"STRONG":Math.abs(score)===2?"MODERATE":Math.abs(score)===1?"WEAK":"NEUTRAL";
+ return {price:close.at(-1),e9,e21,rv,mh,vr,score,direction,strength,reasons,change};
 }
 function log(msg){let el=$("log");let line=`${new Date().toLocaleTimeString()} · ${msg}`;el.textContent=(line+"\n"+(el.textContent==="No signals yet."?"":el.textContent)).split("\n").slice(0,8).join("\n");}
 function connectLiveTicker(){
@@ -124,10 +125,10 @@ function render(a){
  $("macd").textContent=a.mh===null?"—":a.mh.toFixed(2);
  $("volume").textContent=a.vr.toFixed(2)+"×";
  $("signal").textContent=a.direction;$("signal").className="signal "+(a.direction==="UP"?"up":a.direction==="DOWN"?"down":"wait");
- $("reason").textContent=a.direction==="WAIT"?"Indicators do not agree strongly enough. No alert.":a.reasons.join(" · ");
+ $("reason").textContent=a.direction==="WAIT"?"Indicators are evenly balanced.":a.strength+" directional bias · "+a.reasons.join(" · ");
  $("updated").textContent="Indicators calculated from latest 1-minute candle · score is not a win probability";
  drawChart();
- if(a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
+ if(Math.abs(a.score)>=3&&a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.strength} ${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
 }
 function setPmText(id,value){const el=$(id);if(el)el.textContent=value;}
 function pmAmount(amount){if(amount===null||amount===undefined||amount.value===null||amount.value===undefined)return null;const n=Number(amount.value);return Number.isFinite(n)?n:null;}
