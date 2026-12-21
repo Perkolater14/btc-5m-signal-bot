@@ -190,7 +190,7 @@ async function fetchMarket(){
    const next=await findNextOpenMarket(previous);
    if(!next)throw Error("Current market is closed and the next verified open BTC 5-minute market was not found. No market was guessed.");
    event=next.event;market=next.market;activeEventSlug=event.slug||"";
-   if(activeEventSlug)$("slug").value=activeEventSlug;
+   if(activeEventSlug){$("slug").value=activeEventSlug;localStorage.setItem("btcSlug",activeEventSlug);}
    log("Automatically switched to "+market.slug);
   }else activeEventSlug=event?.slug||entered;
   if(!market?.slug||!/^cpc-btc-updown-5m-/i.test(market.slug))throw Error("Selected market is not a verified BTC 5-minute market.");
