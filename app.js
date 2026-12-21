@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const COINBASE = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60";
 const PM_BASE = "https://gateway.polymarket.us/v1/market/slug/";
-let running=true, notifyOn=false, lastAlert="", lastCandle=0;
+let running=true, notifyOn=("Notification" in window && Notification.permission==="granted"), lastAlert="";
 let candles=[], livePrice=null, livePriceTime=null, tickerSocket=null, tickerReconnect=null, chartTf="live";
 const fmt = n => Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 function ema(values, period){let k=2/(period+1), out=[]; values.forEach((v,i)=>out.push(i? v*k+out[i-1]*(1-k):v));return out;}
@@ -112,8 +112,7 @@ function render(a){
  $("reason").textContent=a.direction==="WAIT"?"Indicators do not agree strongly enough. No alert.":a.reasons.join(" · ");
  $("updated").textContent="Indicators calculated from latest 1-minute candle · score is not a win probability";
  drawChart();
- const candleTime=Number(candles.at(-1)[0]);
- if(candleTime!==lastCandle){lastCandle=candleTime;if(a.direction!=="WAIT"&&notifyOn&&a.direction!==lastAlert){sendAlert(a);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";}
+ if(a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
 }
 async function fetchMarket(){
  const slug=$("slug").value.trim();if(!slug)return;
@@ -147,9 +146,10 @@ $("open").onclick=()=>{const s=$("slug").value.trim();if(s)window.open("https://
 $("notify").onclick=async()=>{
  if(!("Notification" in window)){ $("alertstatus").textContent="Notifications are not supported in this browser.";return;}
  const p=await Notification.requestPermission();notifyOn=p==="granted";
- $("alertstatus").textContent=notifyOn?"Alerts enabled while this page is active.":"Notification permission: "+p;
+ $("alertstatus").textContent=notifyOn?"Alerts enabled while this page is open. Keep this dashboard open for alerts.":"Notification permission: "+p;
 };
 $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause monitor":"Resume monitor";if(running)cycle();};
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
+$("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
 fetchMarket();connectLiveTicker();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);
