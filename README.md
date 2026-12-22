@@ -1,6 +1,6 @@
 # BTC 5-Minute iPhone Signal Bot
 
-The GitHub Pages app is a browser-only BTC chart and public Polymarket market-verification dashboard. It attempts automatic rollover to the next verified open BTC 5-minute event and overlays the Polymarket target only when the official public event metadata supplies `priceToBeat`; otherwise it explicitly displays “Official target pending / unavailable” and does not substitute a Coinbase price. It must never contain API secrets.
+The GitHub Pages app is a browser-only BTC chart and public Polymarket market-verification dashboard. The dashboard uses the public Coinbase BTC-USD WebSocket ticker as a temporary price proxy and builds one-minute candles locally; this is not the official Polymarket US settlement benchmark (BRTI). It attempts automatic rollover to the next verified open BTC 5-minute event and overlays the Polymarket target only when public event metadata supplies `priceToBeat`; otherwise it displays “Official target pending / unavailable”. It must never contain API secrets.
 
 ## Polymarket US strategy bot (separate server-side Node process)
 
