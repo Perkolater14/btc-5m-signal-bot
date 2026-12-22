@@ -72,7 +72,7 @@ function drawChart(){
  $("chartstatus").textContent=(chartTf==="live"?"LIVE TRADE-UPDATING CANDLE":chartTf+"-MINUTE VIEW")+" · "+new Date().toLocaleTimeString();
 }
 function render(a){
- if(livePrice===null)$("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 5`;
+ if(livePrice===null)$("btc").textContent="$"+fmt(a.price);$("score").textContent=`${a.score>0?"+":""}${a.score} / 7`;
  $("rsi").textContent=a.rv===null?"—":a.rv.toFixed(1);
  $("ema").textContent=fmt(a.e9)+" / "+fmt(a.e21);
  $("macd").textContent=a.mh===null?"—":a.mh.toFixed(2);
@@ -81,7 +81,7 @@ function render(a){
  $("reason").textContent=a.direction==="WAIT"?"Indicators are evenly balanced.":a.strength+" directional bias · "+a.reasons.join(" · ");
  $("updated").textContent="Indicators calculated from latest 1-minute candle · score is not a win probability";
  drawChart();
- if(Math.abs(a.score)>=3&&a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.strength} ${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
+ if(Math.abs(a.score)>=5&&a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.strength} ${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
 }
 function setPmText(id,value){const el=$(id);if(el)el.textContent=value;}
 function pmAmount(amount){if(amount===null||amount===undefined||amount.value===null||amount.value===undefined)return null;const n=Number(amount.value);return Number.isFinite(n)?n:null;}
@@ -214,7 +214,7 @@ function sendAlert(a){
  }
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
-let coinbaseSocket=null,coinbaseRetry=null,coinbaseCandles=[],coinbaseLastMinute=null;
+let coinbaseSocket=null,coinbaseRetry=null,coinbaseCandles=[],coinbaseLastMinute=null,liveTicks=[];
 async function seedCoinbaseCandles(){
  try{
   const end=new Date(),start=new Date(end.getTime()-5*60*60*1000);
@@ -239,16 +239,53 @@ function onCoinbaseTicker(t){
  }
  if(coinbaseCandles.length>300)coinbaseCandles=coinbaseCandles.slice(-300);
  candles=coinbaseCandles.slice();livePrice=price;livePriceTime=stamp;
+ liveTicks.push([stamp,price]);
+ const cutoff=stamp-90000;while(liveTicks.length&&liveTicks[0][0]<cutoff)liveTicks.shift();
  $("btc").textContent="$"+fmt(price);
  $("connection").textContent="COINBASE LIVE · PROXY";
- if(candles.length>=35){
-  const analysis=analyze(candles);render(analysis);
- }else{
+ scheduleChart();
+}
+function priceAtOrBefore(timestamp){
+ let found=null;
+ for(const tick of liveTicks){if(tick[0]<=timestamp)found=tick;else break;}
+ return found;
+}
+function updateLiveCall(){
+ if(!running)return;
+ const now=Date.now(),age=livePriceTime===null?Infinity:now-livePriceTime;
+ if(livePrice===null||age>5000){
   $("signal").textContent="WAIT";$("signal").className="signal wait";
-  $("reason").textContent="Coinbase live feed connected. Warming up indicators ("+candles.length+"/35 one-minute candles).";
-  $("updated").textContent="Coinbase BTC-USD ticker · not the official Polymarket settlement feed.";
-  drawChart();
+  $("reason").textContent=livePrice===null?"Waiting for Coinbase BTC-USD ticker.":"Coinbase ticker is stale ("+Math.round(age/1000)+"s old). Waiting for fresh data.";
+  $("updated").textContent="No fresh tick · last update "+(Number.isFinite(age)?Math.round(age/1000)+"s ago":"not received");
+  $("connection").textContent="COINBASE STALE · WAIT";
+  lastAlert="";return;
  }
+ if(candles.length<35){
+  $("signal").textContent="WAIT";$("signal").className="signal wait";
+  $("reason").textContent="Warming up indicators ("+candles.length+"/35 one-minute candles).";
+  $("updated").textContent="Updated "+new Date(now).toLocaleTimeString()+" · Coinbase BTC-USD proxy";
+  return;
+ }
+ const a=analyze(candles);
+ let score=a.score,extra=[];
+ const p30=priceAtOrBefore(now-30000),p15=priceAtOrBefore(now-15000);
+ const move30=p30?(livePrice-p30[1])/p30[1]*100:null;
+ const move15=p15?(livePrice-p15[1])/p15[1]*100:null;
+ if(move30!==null){
+  if(move30>=0.015){score++;extra.push("30-second momentum +"+move30.toFixed(3)+"%");}
+  else if(move30<=-0.015){score--;extra.push("30-second momentum "+move30.toFixed(3)+"%");}
+ }
+ if(move15!==null){
+  if(move15>=0.010){score++;extra.push("15-second momentum +"+move15.toFixed(3)+"%");}
+  else if(move15<=-0.010){score--;extra.push("15-second momentum "+move15.toFixed(3)+"%");}
+ }
+ a.score=score;
+ a.direction=score>=3?"UP":score<=-3?"DOWN":"WAIT";
+ a.strength=Math.abs(score)>=5?"STRONG":Math.abs(score)>=3?"MODERATE":"NEUTRAL";
+ a.reasons=a.reasons.concat(extra);
+ a.liveMove15=move15;a.liveMove30=move30;
+ render(a);
+ $("updated").textContent="Updated every second · "+new Date(now).toLocaleTimeString()+" · Coinbase proxy · tick age "+Math.max(0,Math.round(age/1000))+"s";
 }
 function connectCoinbase(){
  if(coinbaseRetry){clearTimeout(coinbaseRetry);coinbaseRetry=null;}
@@ -289,4 +326,4 @@ $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 $("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
-seedCoinbaseCandles();connectCoinbase();fetchMarket();setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);
+seedCoinbaseCandles();connectCoinbase();fetchMarket();setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);setInterval(updateLiveCall,1000);
