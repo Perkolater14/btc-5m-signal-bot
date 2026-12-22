@@ -227,7 +227,7 @@ async function seedCoinbaseCandles(){
  }catch(e){log("Coinbase history unavailable; building candles from live ticker: "+e.message);}
 }
 function onCoinbaseTicker(t){
- if(t.type!=="ticker"||t.product_id!=="BTC-USD")return;
+ if(!running||t.type!=="ticker"||t.product_id!=="BTC-USD")return;
  const price=Number(t.price),stamp=Date.parse(t.time);
  if(!Number.isFinite(price)||!Number.isFinite(stamp))return;
  const minute=Math.floor(stamp/60000)*60000, size=Number(t.last_size)||0;
@@ -264,7 +264,7 @@ function connectCoinbase(){
   coinbaseSocket.onerror=()=>{$("connection").textContent="COINBASE CONNECTION ERROR";};
   coinbaseSocket.onclose=()=>{
    $("connection").textContent="COINBASE RECONNECTING…";
-   coinbaseRetry=setTimeout(connectCoinbase,3000);
+   if(running)coinbaseRetry=setTimeout(connectCoinbase,3000);
   };
  }catch(e){
   $("connection").textContent="COINBASE UNAVAILABLE";
@@ -285,7 +285,7 @@ $("notify").onclick=async()=>{
  const p=await Notification.requestPermission();notifyOn=p==="granted";
  $("alertstatus").textContent=notifyOn?"Alerts enabled while this page is open. Keep this dashboard open for alerts.":"Notification permission: "+p;
 };
-$("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause monitor":"Resume monitor";if(running)cycle();};
+$("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause monitor":"Resume monitor";if(running)connectCoinbase();else coinbaseSocket?.close();};
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 $("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
