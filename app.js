@@ -78,7 +78,7 @@ function render(a){
  $("macd").textContent=a.mh===null?"—":a.mh.toFixed(2);
  $("volume").textContent=a.vr.toFixed(2)+"×";
  $("signal").textContent=a.direction;$("signal").className="signal "+(a.direction==="UP"?"up":a.direction==="DOWN"?"down":"wait");
- $("reason").textContent=a.direction==="WAIT"?"Indicators are evenly balanced.":a.strength+" directional bias · "+a.reasons.join(" · ");
+ $("reason").textContent=a.direction==="WAIT"?"No clear edge yet · waiting for stronger indicator and short-term momentum agreement.":a.strength+" directional bias · "+a.reasons.join(" · ");
  $("updated").textContent="Indicators calculated from latest 1-minute candle · score is not a win probability";
  drawChart();
  if(Math.abs(a.score)>=5&&a.direction!=="WAIT"&&a.direction!==lastAlert){if(notifyOn)sendAlert(a);else log(`${a.strength} ${a.direction} signal detected · enable alerts to receive notification`);lastAlert=a.direction;}if(a.direction==="WAIT")lastAlert="";
@@ -208,7 +208,7 @@ async function fetchMarket(){
 }
 function sendAlert(a){
  const title=`BTC 5m signal: ${a.direction}`;
- const body=`BTC $${fmt(a.price)} · setup score ${a.score}/5. Not a probability.`;
+ const body=`BTC ${fmt(a.price)} · setup score ${a.score}/7. Directional signal, not a probability.`;
  if("Notification" in window && Notification.permission==="granted"){
    navigator.serviceWorker?.ready.then(reg=>reg.showNotification(title,{body,tag:"btc-signal"})).catch(()=>{});
  }
