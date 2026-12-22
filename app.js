@@ -43,7 +43,7 @@ function drawChart(){
  const ctx=canvas.getContext("2d");if(!ctx){$("chartstatus").textContent="Chart canvas unavailable";return;}
  ctx.setTransform(dpr,0,0,dpr,0,0);
  const W=rect.width,H=rect.height;ctx.clearRect(0,0,W,H);
- if(!candles.length){$("chartstatus").textContent="BRTI reference feed required · no BTC candles available";return;}
+ if(!candles.length){$("chartstatus").textContent="Coinbase BTC-USD feed · waiting for candles";return;}
  let rows=chartTf==="live"?candles.slice():aggregateCandles(candles,chartTf);
  rows=rows.slice(-55);if(!rows.length)return;
  const highs=rows.map(r=>+r[2]),lows=rows.map(r=>+r[3]);
@@ -214,18 +214,64 @@ function sendAlert(a){
  }
  log(`${a.direction} · $${fmt(a.price)} · score ${a.score}/5`);
 }
-async function cycle(){
- if(!running)return;
- candles=[];livePrice=null;livePriceTime=null;
- $("connection").textContent="BRTI FEED NOT CONNECTED";
- $("btc").textContent="—";$("score").textContent="—";$("rsi").textContent="—";
- $("ema").textContent="—";$("macd").textContent="—";$("volume").textContent="—";
- $("signal").textContent="WAIT";$("signal").className="signal wait";
- $("reason").textContent="No verified Polymarket BTC reference-price feed is connected. Direction signals are disabled to avoid misleading readings.";
- $("updated").textContent="BTC candles and indicators unavailable until authorized BRTI data is connected.";
- $("chartstatus").textContent="BRTI reference feed required · no BTC candles available";
- drawChart();
+let coinbaseSocket=null,coinbaseRetry=null,coinbaseCandles=[],coinbaseLastMinute=null;
+async function seedCoinbaseCandles(){
+ try{
+  const end=new Date(),start=new Date(end.getTime()-5*60*60*1000);
+  const url="https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start="+encodeURIComponent(start.toISOString())+"&end="+encodeURIComponent(end.toISOString());
+  const res=await fetch(url,{cache:"no-store",headers:{"Accept":"application/json"}});
+  if(!res.ok)throw Error("Coinbase candle history HTTP "+res.status);
+  const rows=await res.json();
+  if(Array.isArray(rows))coinbaseCandles=rows.map(r=>[Number(r[0])*1000,Number(r[3]),Number(r[2]),Number(r[1]),Number(r[4]),Number(r[5])]).filter(r=>r.every(Number.isFinite)).sort((x,y)=>x[0]-y[0]).slice(-300);
+  candles=coinbaseCandles.slice();scheduleChart();
+ }catch(e){log("Coinbase history unavailable; building candles from live ticker: "+e.message);}
 }
+function onCoinbaseTicker(t){
+ if(t.type!=="ticker"||t.product_id!=="BTC-USD")return;
+ const price=Number(t.price),stamp=Date.parse(t.time);
+ if(!Number.isFinite(price)||!Number.isFinite(stamp))return;
+ const minute=Math.floor(stamp/60000)*60000, size=Number(t.last_size)||0;
+ let last=coinbaseCandles.at(-1);
+ if(!last||last[0]!==minute){
+  last=[minute,price,price,price,price,size];coinbaseCandles.push(last);
+ }else{
+  last[2]=Math.max(last[2],price);last[3]=Math.min(last[3],price);last[4]=price;last[5]+=size;
+ }
+ if(coinbaseCandles.length>300)coinbaseCandles=coinbaseCandles.slice(-300);
+ candles=coinbaseCandles.slice();livePrice=price;livePriceTime=stamp;
+ $("btc").textContent="$"+fmt(price);
+ $("connection").textContent="COINBASE LIVE · PROXY";
+ if(candles.length>=35){
+  const analysis=analyze(candles);render(analysis);
+ }else{
+  $("signal").textContent="WAIT";$("signal").className="signal wait";
+  $("reason").textContent="Coinbase live feed connected. Warming up indicators ("+candles.length+"/35 one-minute candles).";
+  $("updated").textContent="Coinbase BTC-USD ticker · not the official Polymarket settlement feed.";
+  drawChart();
+ }
+}
+function connectCoinbase(){
+ if(coinbaseRetry){clearTimeout(coinbaseRetry);coinbaseRetry=null;}
+ try{
+  coinbaseSocket?.close();
+  coinbaseSocket=new WebSocket("wss://ws-feed.exchange.coinbase.com");
+  $("connection").textContent="CONNECTING COINBASE…";
+  coinbaseSocket.onopen=()=>{
+   coinbaseSocket.send(JSON.stringify({type:"subscribe",product_ids:["BTC-USD"],channels:["ticker","heartbeat"]}));
+   $("connection").textContent="COINBASE LIVE · PROXY";log("Connected to Coinbase BTC-USD WebSocket.");
+  };
+  coinbaseSocket.onmessage=event=>{try{onCoinbaseTicker(JSON.parse(event.data));}catch(e){log("Coinbase message parse error.");}};
+  coinbaseSocket.onerror=()=>{$("connection").textContent="COINBASE CONNECTION ERROR";};
+  coinbaseSocket.onclose=()=>{
+   $("connection").textContent="COINBASE RECONNECTING…";
+   coinbaseRetry=setTimeout(connectCoinbase,3000);
+  };
+ }catch(e){
+  $("connection").textContent="COINBASE UNAVAILABLE";
+  coinbaseRetry=setTimeout(connectCoinbase,5000);
+ }
+}
+function cycle(){}
 function setChartTf(tf){chartTf=tf;smoothMax=null;smoothMin=null;["tfLive","tf1","tf5","tf15"].forEach(id=>$(id).classList.toggle("active",(id==="tfLive"&&tf==="live")||(id==="tf1"&&tf===1)||(id==="tf5"&&tf===5)||(id==="tf15"&&tf===15)));drawChart();}
 $("tfLive").onclick=()=>setChartTf("live");
 $("tf1").onclick=()=>setChartTf(1);
@@ -243,4 +289,4 @@ $("toggle").onclick=()=>{running=!running;$("toggle").textContent=running?"Pause
 const saved=localStorage.getItem("btcSlug");if(saved)$("slug").value=saved;
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 $("alertstatus").textContent=notifyOn?"Alerts are enabled. Monitoring while this page is open.":"Tap Enable alerts to allow iPhone notifications.";
-fetchMarket();cycle();setInterval(cycle,5000);setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);
+seedCoinbaseCandles();connectCoinbase();fetchMarket();setInterval(fetchMarket,30000);setInterval(refreshBboOnly,1000);setInterval(updateCountdown,1000);
