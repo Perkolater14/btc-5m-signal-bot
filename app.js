@@ -240,7 +240,7 @@ function onCoinbaseTicker(t){
  if(coinbaseCandles.length>300)coinbaseCandles=coinbaseCandles.slice(-300);
  candles=coinbaseCandles.slice();livePrice=price;livePriceTime=stamp;
  liveTicks.push([stamp,price]);
- const cutoff=stamp-90000;while(liveTicks.length&&liveTicks[0][0]<cutoff)liveTicks.shift();
+ const cutoff=stamp-300000;while(liveTicks.length&&liveTicks[0][0]<cutoff)liveTicks.shift();
  $("btc").textContent="$"+fmt(price);
  $("connection").textContent="COINBASE LIVE · PROXY";
  scheduleChart();
@@ -253,39 +253,62 @@ function priceAtOrBefore(timestamp){
 function updateLiveCall(){
  if(!running)return;
  const now=Date.now(),age=livePriceTime===null?Infinity:now-livePriceTime;
+ const wait=(reason)=>{
+  $("signal").textContent="WAIT";$("signal").className="signal wait";
+  $("reason").textContent=reason;$("updated").textContent="Updated "+new Date(now).toLocaleTimeString()+" · no actionable call";
+  lastAlert="";
+ };
  if(livePrice===null||age>5000){
-  $("signal").textContent="WAIT";$("signal").className="signal wait";
-  $("reason").textContent=livePrice===null?"Waiting for Coinbase BTC-USD ticker.":"Coinbase ticker is stale ("+Math.round(age/1000)+"s old). Waiting for fresh data.";
-  $("updated").textContent="No fresh tick · last update "+(Number.isFinite(age)?Math.round(age/1000)+"s ago":"not received");
-  $("connection").textContent="COINBASE STALE · WAIT";
-  lastAlert="";return;
+  wait(livePrice===null?"Waiting for Coinbase BTC-USD ticker.":"Price feed is stale ("+Math.round(age/1000)+"s old). No prediction until fresh data returns.");
+  $("connection").textContent="COINBASE STALE · WAIT";return;
  }
- if(candles.length<35){
-  $("signal").textContent="WAIT";$("signal").className="signal wait";
-  $("reason").textContent="Warming up indicators ("+candles.length+"/35 one-minute candles).";
-  $("updated").textContent="Updated "+new Date(now).toLocaleTimeString()+" · Coinbase BTC-USD proxy";
-  return;
+ if(candles.length<35){wait("Warming up indicators ("+candles.length+"/35 one-minute candles).");return;}
+ const a=analyze(candles),extra=[];
+ const sample=(seconds)=>priceAtOrBefore(now-seconds*1000);
+ const ret=(seconds)=>{const p=sample(seconds);return p&&p[1]>0?(livePrice-p[1])/p[1]*100:null;};
+ const m15=ret(15),m30=ret(30),m60=ret(60),m180=ret(180);
+ // Score only independent evidence; short-term thresholds are expressed in percent.
+ let score=0;
+ const add=(condition,weight,label)=>{if(condition){score+=weight;extra.push(label);}};
+ if(a.e9>a.e21)add(true,2,"1m EMA trend bullish");
+ else if(a.e9<a.e21)add(true,-2,"1m EMA trend bearish");
+ if(a.mh!==null)add(a.mh>0?true:false,a.mh>0?1:-1,a.mh>0?"MACD bullish":"MACD bearish");
+ if(a.rv!==null){
+  if(a.rv>=52&&a.rv<=68)add(true,1,"RSI confirms bullish momentum");
+  else if(a.rv<=48&&a.rv>=32)add(true,-1,"RSI confirms bearish momentum");
+  else if(a.rv>75||a.rv<25)extra.push("RSI extreme · reversal risk");
  }
- const a=analyze(candles);
- let score=a.score,extra=[];
- const p30=priceAtOrBefore(now-30000),p15=priceAtOrBefore(now-15000);
- const move30=p30?(livePrice-p30[1])/p30[1]*100:null;
- const move15=p15?(livePrice-p15[1])/p15[1]*100:null;
- if(move30!==null){
-  if(move30>=0.015){score++;extra.push("30-second momentum +"+move30.toFixed(3)+"%");}
-  else if(move30<=-0.015){score--;extra.push("30-second momentum "+move30.toFixed(3)+"%");}
+ const momentum=(value,threshold,weight,label)=>{
+  if(value===null)return;
+  if(value>=threshold)add(true,weight,label+" +"+value.toFixed(3)+"%");
+  else if(value<=-threshold)add(true,-weight,label+" "+value.toFixed(3)+"%");
+ };
+ momentum(m15,0.008,1,"15s");
+ momentum(m30,0.015,2,"30s");
+ momentum(m60,0.025,1,"1m");
+ momentum(m180,0.045,1,"3m");
+ if(a.vr>=1.2&&m30!==null&&Math.abs(m30)>=0.015){
+  add(true,m30>0?1:-1,"Volume confirms short-term move");
  }
- if(move15!==null){
-  if(move15>=0.010){score++;extra.push("15-second momentum +"+move15.toFixed(3)+"%");}
-  else if(move15<=-0.010){score--;extra.push("15-second momentum "+move15.toFixed(3)+"%");}
+ let targetBias=null,targetGap=null;
+ if(officialTarget!==null&&officialTarget>0){
+  targetGap=(livePrice-officialTarget)/officialTarget*100;
+  // A small neutral band avoids treating tiny proxy/benchmark differences as an edge.
+  if(Math.abs(targetGap)>=0.015){
+   targetBias=targetGap>0?"UP":"DOWN";
+   add(true,targetGap>0?1:-1,"Price "+(targetGap>0?"above":"below")+" Polymarket target ("+targetGap.toFixed(3)+"%)");
+  }else extra.push("Near Polymarket target · direction uncertain");
  }
- a.score=score;
- a.direction=score>=3?"UP":score<=-3?"DOWN":"WAIT";
- a.strength=Math.abs(score)>=5?"STRONG":Math.abs(score)>=3?"MODERATE":"NEUTRAL";
- a.reasons=a.reasons.concat(extra);
- a.liveMove15=move15;a.liveMove30=move30;
+ const shortAligned=m15!==null&&m30!==null&&Math.sign(m15)===Math.sign(m30)&&Math.abs(m15)>=0.008&&Math.abs(m30)>=0.015;
+ let direction=Math.abs(score)>=4&&shortAligned?(score>0?"UP":"DOWN"):"WAIT";
+ // Do not issue a confident call when the official target context contradicts the momentum score.
+ if(targetBias&&direction!=="WAIT"&&targetBias!==direction&&Math.abs(targetGap)<0.05)direction="WAIT";
+ const quality=direction==="WAIT"?"NO CLEAR EDGE":Math.abs(score)>=6?"HIGH AGREEMENT":"MODERATE AGREEMENT";
+ a.score=score;a.direction=direction;a.strength=quality;a.reasons=extra;
  render(a);
- $("updated").textContent="Updated every second · "+new Date(now).toLocaleTimeString()+" · Coinbase proxy · tick age "+Math.max(0,Math.round(age/1000))+"s";
+ $("score").textContent=(score>0?"+":"")+score+" / 8";
+ $("reason").textContent=direction==="WAIT"?"WAIT · signals are mixed, weak, or lack 15s/30s confirmation. "+extra.join(" · "):quality+" · "+extra.join(" · ");
+ $("updated").textContent="Recomputed every second · Coinbase proxy · tick age "+Math.max(0,Math.round(age/1000))+"s · agreement is not a win probability";
 }
 function connectCoinbase(){
  if(coinbaseRetry){clearTimeout(coinbaseRetry);coinbaseRetry=null;}
