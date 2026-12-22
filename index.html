@@ -33,7 +33,7 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
  </section>
 
 <section class="panel">
- <div class="eyebrow">CURRENT SETUP</div><div class="signal wait" id="signal">WAIT</div>
+ <div class="top"><div class="eyebrow">LIVE BTC CALL</div><div class="pill">RECALCULATES EVERY SECOND</div></div><div class="signal wait" id="signal">WAIT</div>
  <div class="muted" id="reason">Waiting for live market data. No signal is active.</div>
  <div class="line"></div>
  <div class="grid">
@@ -67,7 +67,7 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
 </section>
 <section class="panel">
  <div class="eyebrow">ALERTS</div>
- <div class="muted">Enable alerts while this dashboard is open. On iPhone, add this site to your Home Screen first to use web-app notifications. This starter version cannot send alerts after the app is closed; background push needs a hosted push server. BTC direction alerts use Coinbase BTC-USD as a temporary proxy, not the official Polymarket settlement benchmark.</div>
+ <div class="muted">The UP / DOWN / WAIT call recalculates every second using Coinbase BTC-USD price updates, short-term momentum and candle indicators. Notifications are sent only when a strong directional call appears or reverses. Keep this page open; iPhone may suspend it in the background. Coinbase is a temporary proxy, not the official Polymarket settlement benchmark.</div>
  <div class="row"><button id="notify">Enable alerts</button><button class="secondary" id="toggle">Pause monitor</button></div>
  <div class="status" id="alertstatus">Alerts not enabled</div>
  <div class="line"></div><div class="eyebrow">RECENT SIGNALS</div><div class="log" id="log">No signals yet.</div>
@@ -75,4 +75,4 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
 <section class="panel"><div class="eyebrow">IMPORTANT</div><p class="muted">This is an experimental indicator, not a prediction guarantee. The score is a rule-based alignment score, not a calibrated probability of winning. It can be wrong, especially during fast moves, low liquidity, and market transitions. Always verify the active market's rules and price-to-beat.</p></section>
 <div class="status">BTC candles and indicators: Coinbase BTC-USD proxy feed. Coinbase prices may differ from the official Polymarket US settlement benchmark (BRTI). Polymarket market lookup: public endpoint. <a href="https://docs.polymarket.us/" target="_blank" rel="noreferrer">API documentation</a>.</div>
 </main>
-<script src="app.js?v=20261221-20-coinbase-proxy"></script></body></html>
+<script src="app.js?v=20261221-21-one-second-calls"></script></body></html>
