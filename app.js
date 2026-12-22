@@ -300,8 +300,10 @@ function updateLiveCall(){
   }else extra.push("Near Polymarket target · direction uncertain");
  }
  score=Math.max(-8,Math.min(8,score));
- const shortAligned=m15!==null&&m30!==null&&Math.sign(m15)===Math.sign(m30)&&Math.abs(m15)>=0.008&&Math.abs(m30)>=0.015;
- let direction=Math.abs(score)>=4&&shortAligned?(score>0?"UP":"DOWN"):"WAIT";
+ const bullishConfirmed=m15!==null&&m30!==null&&m15>=0.008&&m30>=0.015;
+ const bearishConfirmed=m15!==null&&m30!==null&&m15<=-0.008&&m30<=-0.015;
+ // Symmetric trigger: a bearish setup uses the same thresholds as a bullish setup.
+ let direction=score>=4&&bullishConfirmed?"UP":score<=-4&&bearishConfirmed?"DOWN":"WAIT";
  // Do not issue a confident call when the official target context contradicts the momentum score.
  if(targetBias&&direction!=="WAIT"&&targetBias!==direction&&Math.abs(targetGap)<0.05)direction="WAIT";
  const quality=direction==="WAIT"?"NO CLEAR EDGE":Math.abs(score)>=6?"HIGH AGREEMENT":"MODERATE AGREEMENT";
