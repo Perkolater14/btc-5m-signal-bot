@@ -23,9 +23,9 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
 </head>
 <body><main>
 <div class="top"><div class="eyebrow">SIGNALS ONLY · NO TRADING</div><div class="pill" id="connection">NOT CONNECTED</div></div>
-<h1>₿ BTC 5-Minute Signal</h1><div class="sub">Polymarket US BTC reference price (BRTI) · no substitute feed</div>
+<h1>₿ BTC 5-Minute Signal</h1><div class="sub">Coinbase BTC-USD live proxy · not the official Polymarket settlement feed</div>
 <section class="panel">
- <div class="top"><div class="eyebrow">POLYMARKET BTC REFERENCE CANDLESTICKS</div><div class="muted" id="chartstatus">Waiting for candles</div></div>
+ <div class="top"><div class="eyebrow">COINBASE BTC-USD CANDLESTICKS</div><div class="muted" id="chartstatus">Waiting for candles</div></div>
  <div class="charttools"><button id="tfLive" class="active">LIVE</button><button id="tf1" class="secondary">1 MIN</button><button id="tf5" class="secondary">5 MIN</button><button id="tf15" class="secondary">15 MIN</button></div>
  <div class="chartwrap"><canvas id="candleChart" aria-label="Bitcoin reference-price candlesticks with official Polymarket target line"></canvas></div>
  <div class="grid" style="margin-top:10px"><div class="metric"><small>POLYMARKET 5-MIN TARGET</small><strong id="targetInfo">Official target unavailable</strong></div><div class="metric"><small>TIME TO SETTLEMENT</small><strong id="countdown">—</strong></div></div>
@@ -73,6 +73,6 @@ button{border:0;border-radius:11px;padding:13px 15px;background:#1c6e58;color:wh
  <div class="line"></div><div class="eyebrow">RECENT SIGNALS</div><div class="log" id="log">No signals yet.</div>
 </section>
 <section class="panel"><div class="eyebrow">IMPORTANT</div><p class="muted">This is an experimental indicator, not a prediction guarantee. The score is a rule-based alignment score, not a calibrated probability of winning. It can be wrong, especially during fast moves, low liquidity, and market transitions. Always verify the active market's rules and price-to-beat.</p></section>
-<div class="status">BTC candles: official Polymarket US underlying reference feed (BRTI); chart and signals remain disabled until authorized BRTI data is connected. Polymarket market lookup: public endpoint. <a href="https://docs.polymarket.us/" target="_blank" rel="noreferrer">API documentation</a>.</div>
+<div class="status">BTC candles and indicators: Coinbase BTC-USD proxy feed. Coinbase prices may differ from the official Polymarket US settlement benchmark (BRTI). Polymarket market lookup: public endpoint. <a href="https://docs.polymarket.us/" target="_blank" rel="noreferrer">API documentation</a>.</div>
 </main>
 <script src="app.js?v=20261221-19-brti-only"></script></body></html>
