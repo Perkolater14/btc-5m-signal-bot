@@ -299,6 +299,7 @@ function updateLiveCall(){
    add(true,targetGap>0?1:-1,"Price "+(targetGap>0?"above":"below")+" Polymarket target ("+targetGap.toFixed(3)+"%)");
   }else extra.push("Near Polymarket target · direction uncertain");
  }
+ score=Math.max(-8,Math.min(8,score));
  const shortAligned=m15!==null&&m30!==null&&Math.sign(m15)===Math.sign(m30)&&Math.abs(m15)>=0.008&&Math.abs(m30)>=0.015;
  let direction=Math.abs(score)>=4&&shortAligned?(score>0?"UP":"DOWN"):"WAIT";
  // Do not issue a confident call when the official target context contradicts the momentum score.
